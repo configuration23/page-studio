@@ -875,6 +875,71 @@ app.get('/api/v1/admin/forms', async (req, reply) => {
 });
 
 /** Мастер подключения: всё, что нужно бэкенду для этой страницы. */
+/** Эхо-приёмник: сюда можно направить цель и увидеть точный payload события. */
+type EchoEntry = { ts: string; payload: unknown };
+const echoes = new Map<string, EchoEntry[]>();
+
+app.post('/api/v1/echo', async (req, reply) => {
+  const body = req.body;
+  const page =
+    body && typeof body === 'object' && typeof (body as { page?: unknown }).page === 'string'
+      ? String((body as { page: string }).page).slice(0, 60)
+      : 'unknown';
+
+  const list = echoes.get(page) ?? [];
+  list.unshift({ ts: new Date().toISOString(), payload: body });
+  echoes.set(page, list.slice(0, 3));
+  if (echoes.size > 50) {
+    const oldest = echoes.keys().next().value;
+    if (oldest) echoes.delete(oldest);
+  }
+  return reply.send({ ok: true });
+});
+
+app.get('/api/v1/admin/echo/:page', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const page = (req.params as { page: string }).page;
+  return { entries: echoes.get(page) ?? [] };
+});
+
+app.post('/api/v1/admin/targets/:name/test', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const name = (req.params as { name: string }).name;
+  const url = targets.get(name);
+  if (!url) throw new HttpError(404, 'такой цели нет');
+
+  const started = Date.now();
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ test: true, source: 'page-studio', ts: new Date().toISOString() }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const text = (await res.text()).slice(0, 300);
+    log.add({
+      kind: 'push',
+      page: 'admin',
+      name: 'target.test',
+      ok: res.ok,
+      note: `${name}: HTTP ${res.status}`,
+      ms: Date.now() - started,
+    });
+    return { ok: res.ok, status: res.status, ms: Date.now() - started, body: text };
+  } catch (err) {
+    const message = (err as Error).message;
+    log.add({
+      kind: 'push',
+      page: 'admin',
+      name: 'target.test',
+      ok: false,
+      note: `${name}: ${message}`,
+      ms: Date.now() - started,
+    });
+    return { ok: false, ms: Date.now() - started, error: message };
+  }
+});
+
 app.get('/api/v1/admin/forms/:slug/integration', async (req, reply) => {
   requireAdminApi(req, reply);
   const slug = (req.params as { slug: string }).slug;

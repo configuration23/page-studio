@@ -210,6 +210,7 @@ export function renderAdmin(): string {
     <div class="int-tools">
       <button class="btn" id="int-token">подставить токен</button>
       <button class="btn" id="int-http">скачать .http</button>
+      <button class="btn" id="int-echo">включить эхо</button>
       <a class="btn" href="/admin/help" target="_blank" rel="noopener">справка</a>
       <span id="int-status" class="muted"></span>
     </div>

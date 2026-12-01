@@ -1137,11 +1137,22 @@
 
   var integrationModal = $('#integration-modal');
   var integrationData = null;
+  var echoEntries = null;
   var tokenShown = false;
   var realToken = '';
 
   function renderIntegration(data) {
     var parts = [];
+
+    if (echoEntries && echoEntries.length) {
+      parts.push(
+        '<div class="int-section"><h4>Последнее эхо</h4><div class="int-snippet"><div class="head"><b>' +
+          escapeHtml(new Date(echoEntries[0].ts).toLocaleString()) +
+          '</b><button class="btn" data-copy="echo">копировать</button></div><pre data-body="echo">' +
+          escapeHtml(JSON.stringify(echoEntries[0].payload, null, 2)) +
+          '</pre></div></div>'
+      );
+    }
 
     if (data.targets && data.targets.length) {
       parts.push(
@@ -1244,19 +1255,49 @@
     }, 2000);
   }
 
+  function showEcho() {
+    if (!state.slug) return;
+    api('/api/v1/admin/echo/' + state.slug)
+      .then(function (data) {
+        echoEntries = data.entries || [];
+        if (integrationData) renderIntegration(integrationData);
+      })
+      .catch(function () {
+        /* эхо не обязательно */
+      });
+  }
+
   $('#integration-open').addEventListener('click', function () {
     if (!state.slug) return;
     integrationModal.hidden = false;
     tokenShown = false;
+    echoEntries = null;
     $('#int-token').textContent = 'подставить токен';
     $('#int-body').innerHTML = '<div class="muted">загружается…</div>';
     api('/api/v1/admin/forms/' + state.slug + '/integration')
       .then(function (data) {
         integrationData = data;
         renderIntegration(data);
+        showEcho();
       })
       .catch(function (err) {
         $('#int-body').innerHTML = '<div class="muted">не загрузилось: ' + escapeHtml(err.message) + '</div>';
+      });
+  });
+
+  $('#int-echo').addEventListener('click', function () {
+    var url = window.location.origin + '/api/v1/echo';
+    api('/api/v1/admin/targets/echo', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: url }),
+    })
+      .then(function () {
+        setStatus('цель «echo» создана — выбери её у кнопки или «Открытия»', 'ok');
+        showEcho();
+      })
+      .catch(function (err) {
+        setStatus('не получилось: ' + err.message, 'err');
       });
   });
 
@@ -1457,7 +1498,8 @@
           '<div class="token-row">' +
           '<span class="name">' + escapeHtml(item.name) + '</span>' +
           '<input class="target-url" data-url-for="' + escapeHtml(item.name) + '" value="' + escapeHtml(item.url) + '" style="flex:2;min-width:0">' +
-          '<span class="meta">' + item.usedBy + ' элем.</span>' +
+          '<span class="meta">' + item.usedBy + ' элем.<br><span data-test-for="' + escapeHtml(item.name) + '"></span></span>' +
+          '<button class="btn" data-target-test="' + escapeHtml(item.name) + '">проверить</button>' +
           '<button class="btn" data-target-save="' + escapeHtml(item.name) + '">сохранить</button>' +
           '<button class="btn danger" data-target-del="' + escapeHtml(item.name) + '">удалить</button>' +
           '</div>'
@@ -1532,6 +1574,23 @@
   });
 
   $('#target-list').addEventListener('click', function (event) {
+    var testBtn = event.target.closest('button[data-target-test]');
+    if (testBtn) {
+      var testName = testBtn.dataset.targetTest;
+      var out = $('#target-list [data-test-for="' + testName + '"]');
+      if (out) out.textContent = 'проверяю…';
+      api('/api/v1/admin/targets/' + encodeURIComponent(testName) + '/test', { method: 'POST' })
+        .then(function (result) {
+          if (!out) return;
+          if (result.ok) out.textContent = 'OK ' + result.status + ' · ' + result.ms + ' мс';
+          else if (result.status) out.textContent = 'HTTP ' + result.status + ' · ' + result.ms + ' мс';
+          else out.textContent = 'нет ответа: ' + (result.error || 'ошибка');
+        })
+        .catch(function (err) {
+          if (out) out.textContent = 'ошибка: ' + err.message;
+        });
+      return;
+    }
     var saveBtn = event.target.closest('button[data-target-save]');
     if (saveBtn) {
       var name = saveBtn.dataset.targetSave;

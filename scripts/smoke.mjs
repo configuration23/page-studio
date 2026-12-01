@@ -310,6 +310,34 @@ async function main() {
       integration.snippets.some((item) => item.body.includes(`values/status`)),
     );
 
+    // --- эхо и проверка цели ---------------------------------------------------
+    const echoPost = await api('/api/v1/echo', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ page: PAGE, test: 'echo' }),
+    });
+    check('эхо принимает событие', echoPost.res.ok);
+
+    const echoRead = await fetch(`${BASE}/api/v1/admin/echo/${PAGE}`, { headers: { cookie: session } });
+    const echoBody = await echoRead.json().catch(() => ({}));
+    check('эхо видно в админке', (echoBody.entries ?? []).length > 0);
+
+    await fetch(`${BASE}/api/v1/admin/targets/smoke-probe`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ url: `${BASE}/api/v1/echo` }),
+    });
+    const probeRes = await fetch(`${BASE}/api/v1/admin/targets/smoke-probe/test`, {
+      method: 'POST',
+      headers: { cookie: session },
+    });
+    const probe = await probeRes.json().catch(() => ({}));
+    check('проверка цели доходит и отвечает', probe.ok === true && probe.status === 200, JSON.stringify(probe));
+    await fetch(`${BASE}/api/v1/admin/targets/smoke-probe`, {
+      method: 'DELETE',
+      headers: { cookie: session },
+    });
+
     // --- скрытие и активность --------------------------------------------------
     check('скрытый элемент помечен', /class="el[^"]*is-hidden[^"]*" data-id="ghost"/.test(pageHtml));
     check('неактивный элемент помечен', /class="el[^"]*is-disabled[^"]*" data-id="off"/.test(pageHtml));
