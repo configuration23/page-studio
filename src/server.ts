@@ -285,7 +285,10 @@ function normalizeValue(el: Element, raw: unknown): unknown {
     case 'combo': {
       const options = el.props.options ?? [];
       if (typeof raw !== 'string' || !options.includes(raw)) {
-        throw new HttpError(400, `«${el.id}»: допустимо ${options.join(', ')}`);
+        throw new HttpError(
+          400,
+          `«${el.id}»: можно записать только вариант из списка — ${options.join(', ')}`,
+        );
       }
       return raw;
     }

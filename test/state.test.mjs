@@ -24,6 +24,49 @@ test('начальные значения берутся из формы', () =>
   assert.deepEqual(values.status, { state: 'idle', text: '' });
 });
 
+test('combo: устаревшее значение заменяется первым вариантом', () => {
+  const store = new StateStore(mkdtempSync(join(tmpdir(), 'ps-')));
+  const withCombo = formSchema.parse({
+    slug: 'pick',
+    title: 'Выбор',
+    elements: [
+      {
+        id: 'kind',
+        kind: 'combo',
+        x: 0,
+        y: 0,
+        w: 300,
+        h: 40,
+        props: { options: ['Первый', 'Второй'] },
+      },
+    ],
+  });
+  assert.equal(store.values(withCombo, 'sid00001').kind, 'Первый');
+
+  // схема не пустит такое значение, но состояние обязано не показывать пустоту:
+  // строим объект напрямую, как будто форма осталась с прежних настроек
+  const stale = {
+    slug: 'pick',
+    title: 'Выбор',
+    canvas: { width: 960 },
+    elements: [
+      {
+        id: 'kind',
+        kind: 'combo',
+        x: 0,
+        y: 0,
+        w: 300,
+        h: 40,
+        hidden: false,
+        disabled: false,
+        props: { options: ['Первый', 'Второй'], value: 'старое' },
+      },
+    ],
+    aliases: {},
+  };
+  assert.equal(store.values(stale, 'sid00002').kind, 'Первый');
+});
+
 test('запись и подписка: изменение уходит слушателю', () => {
   const store = new StateStore(mkdtempSync(join(tmpdir(), 'ps-')));
   const received = [];
@@ -55,6 +98,39 @@ test('состояние переживает перезапуск', () => {
 test('неизвестное значение не записать', () => {
   const store = new StateStore(mkdtempSync(join(tmpdir(), 'ps-')));
   assert.throws(() => store.set(form, 'sid00001', 'нет_такого', 1), /нет значения/);
+});
+
+test('загруженная сессия: устаревший вариант заменяется допустимым', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-'));
+  const sid = 'sid00003';
+  const oldForm = {
+    slug: 'pick',
+    title: 'Выбор',
+    canvas: { width: 960 },
+    elements: [
+      {
+        id: 'kind',
+        kind: 'combo',
+        x: 0,
+        y: 0,
+        w: 300,
+        h: 40,
+        hidden: false,
+        disabled: false,
+        props: { options: ['loras', 'Второй'] },
+      },
+    ],
+    aliases: {},
+  };
+  const first = new StateStore(dir);
+  first.set(oldForm, sid, 'kind', 'loras');
+
+  const newForm = {
+    ...oldForm,
+    elements: [{ ...oldForm.elements[0], props: { options: ['Первый', 'Второй'] } }],
+  };
+  const second = new StateStore(dir);
+  assert.equal(second.values(newForm, sid).kind, 'Первый');
 });
 
 test('новый элемент появляется у сессии, которая уже в памяти', () => {

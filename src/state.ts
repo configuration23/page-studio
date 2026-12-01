@@ -24,9 +24,13 @@ function initial(form: Form): Values {
       case 'memo':
         values[el.id] = p.value ?? '';
         break;
-      case 'combo':
-        values[el.id] = p.value ?? p.options?.[0] ?? '';
+      case 'combo': {
+        // значение по умолчанию может устареть после правки вариантов:
+        // тогда показываем первый вариант, а не строку, которой нет в списке
+        const options = p.options ?? [];
+        values[el.id] = p.value && options.includes(p.value) ? p.value : (options[0] ?? '');
         break;
+      }
       case 'check':
         values[el.id] = false;
         break;
@@ -120,21 +124,36 @@ export class StateStore {
           if (key in loaded) base[key] = loaded[key];
         }
       }
+      this.reconcile(form, base);
       values = base;
       sessions.set(sid, values);
       return values;
     }
 
-    // Форма могла измениться, пока сессия жила в памяти: элемент добавили позже —
-    // иначе запись в него падала бы с «нет значения». Досоздаём и убираем лишние.
+    this.reconcile(form, values);
+    return values;
+  }
+
+  /**
+   * Сверка значений с формой: недостающие элементы досоздаются, удалённые убираются,
+   * устаревшие варианты выбора заменяются допустимыми.
+   */
+  private reconcile(form: Form, values: Values): void {
+    const base = initial(form);
     for (const [id, initialValue] of Object.entries(base)) {
       if (!(id in values)) values[id] = initialValue;
     }
     for (const id of Object.keys(values)) {
       if (id !== UI_KEY && !(id in base)) delete values[id];
     }
-
-    return values;
+    for (const el of form.elements) {
+      if (el.kind !== 'combo') continue;
+      const options = el.props.options ?? [];
+      const current = values[el.id];
+      if (typeof current !== 'string' || !options.includes(current)) {
+        values[el.id] = options[0] ?? '';
+      }
+    }
   }
 
   /** Значения элементов — без служебных ключей: это то, что видит бэкенд. */

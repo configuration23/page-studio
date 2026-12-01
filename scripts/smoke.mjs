@@ -54,6 +54,7 @@ const TEST_FORM = {
     { id: 'doc', kind: 'label', x: 40, y: 604, w: 880, h: 140, props: { text: 'Начальный **текст**', send: true, format: 'markdown', align: 'center' } },
     { id: 'ghost', kind: 'label', x: 40, y: 750, w: 400, h: 40, hidden: true, props: { text: 'скрыто' } },
     { id: 'off', kind: 'button', x: 600, y: 560, w: 200, h: 40, disabled: true, label: 'Неактивна' },
+    { id: 'kind', kind: 'combo', x: 600, y: 620, w: 300, h: 40, props: { options: ['Первый', 'Второй'], value: 'Первый' } },
   ],
 };
 
@@ -214,6 +215,21 @@ async function main() {
       body: JSON.stringify({ value: prompt }),
     });
     check('промпт записан', setPrompt.res.ok && setPrompt.body.value === prompt);
+
+    // combo: принимается только строка из вариантов
+    const badCombo = await api(`/api/v1/forms/${PAGE}/values/kind?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ value: 'чужое' }),
+    });
+    check('combo: чужое значение отклоняется', badCombo.res.status === 400, `код ${badCombo.res.status}`);
+
+    const goodCombo = await api(`/api/v1/forms/${PAGE}/values/kind?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ value: 'Второй' }),
+    });
+    check('combo: вариант из списка записывается', goodCombo.res.ok && goodCombo.body.value === 'Второй');
 
     check(
       'манифест: у текста есть методы обмена',

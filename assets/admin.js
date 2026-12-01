@@ -833,7 +833,27 @@
         );
       }
       if (props.indexOf('placeholder') >= 0) html += row('подсказка', textInput('p:placeholder', el.props.placeholder, 'серый текст в поле'));
-      if (props.indexOf('value') >= 0) html += row('значение', textInput('p:value', el.props.value, 'по умолчанию'));
+      if (props.indexOf('value') >= 0) {
+        var valueOptions = el.kind === 'combo' ? el.props.options || [] : [];
+        if (valueOptions.length) {
+          // у выбора значение по умолчанию — только из вариантов
+          var currentValue = el.props.value;
+          var known = valueOptions.indexOf(currentValue) >= 0;
+          html += row(
+            'значение',
+            '<select data-prop="p:value">' +
+              (known ? '' : '<option value="" selected disabled>— не из списка —</option>') +
+              valueOptions
+                .map(function (option) {
+                  return '<option value="' + escapeHtml(option) + '"' + (option === currentValue ? ' selected' : '') + '>' + escapeHtml(option) + '</option>';
+                })
+                .join('') +
+              '</select>'
+          );
+        } else {
+          html += row('значение', textInput('p:value', el.props.value, 'по умолчанию'));
+        }
+      }
       if (props.indexOf('max') >= 0) html += row('лимит', numberInput('p:max', el.props.max));
       if (props.indexOf('options') >= 0) {
         var optionsValue = (el.props.options || []).join('\n');

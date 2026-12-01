@@ -129,6 +129,18 @@ export const formSchema = z
           message: 'combo без options нечего показывать',
         });
       }
+      if (
+        el.kind === 'combo' &&
+        el.props.value !== undefined &&
+        el.props.options &&
+        !el.props.options.includes(el.props.value)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['elements', i, 'props', 'value'],
+          message: `«${el.id}»: значение «${el.props.value}» не из вариантов — выберите из списка`,
+        });
+      }
     }
 
     for (const [from, to] of Object.entries(form.aliases)) {
