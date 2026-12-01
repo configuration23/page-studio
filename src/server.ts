@@ -12,6 +12,7 @@ import { TargetStore } from './targets.js';
 import { SettingsStore } from './settings.js';
 import { PageStateStore, PAGE_STATES } from './pagestate.js';
 import { ComboOptionsStore, validateOptions } from './combo.js';
+import { buildIntegration } from './integration.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
@@ -871,6 +872,14 @@ app.get('/api/v1/admin/forms', async (req, reply) => {
       };
     }),
   };
+});
+
+/** Мастер подключения: всё, что нужно бэкенду для этой страницы. */
+app.get('/api/v1/admin/forms/:slug/integration', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const slug = (req.params as { slug: string }).slug;
+  const form = drafts.get(slug) ?? getForm(slug);
+  return buildIntegration(form, (name) => targets.get(name));
 });
 
 app.get('/api/v1/admin/forms/:slug', async (req, reply) => {

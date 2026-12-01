@@ -1133,6 +1133,152 @@
     }
   });
 
+  // --- мастер подключения ------------------------------------------------------
+
+  var integrationModal = $('#integration-modal');
+  var integrationData = null;
+  var tokenShown = false;
+  var realToken = '';
+
+  function renderIntegration(data) {
+    var parts = [];
+
+    if (data.targets && data.targets.length) {
+      parts.push(
+        '<div class="int-section"><h4>Куда уходят события</h4><div class="int-targets">' +
+          data.targets
+            .map(function (target) {
+              return (
+                escapeHtml(target.event + '_' + target.element) +
+                ' → ' +
+                escapeHtml(target.target) +
+                (target.url ? ' · ' + escapeHtml(target.url) : ' · цель не настроена')
+              );
+            })
+            .join('<br>') +
+          '</div></div>'
+      );
+    }
+
+    parts.push(
+      '<div class="int-section"><h4>Запросы</h4>' +
+        data.snippets
+          .map(function (snippet) {
+            return (
+              '<div class="int-snippet"><div class="head"><b>' +
+              escapeHtml(snippet.title) +
+              '</b><button class="btn" data-copy="' +
+              escapeHtml(snippet.id) +
+              '">копировать</button></div><pre data-body="' +
+              escapeHtml(snippet.id) +
+              '">' +
+              escapeHtml(snippet.body) +
+              '</pre></div>'
+            );
+          })
+          .join('') +
+        '</div>'
+    );
+
+    parts.push(
+      '<div class="int-section"><h4>Заготовка: Python (FastAPI)</h4><div class="int-snippet"><div class="head"><b>app.py</b><button class="btn" data-copy="python">копировать</button></div><pre data-body="python">' +
+        escapeHtml(data.python) +
+        '</pre></div></div>'
+    );
+    parts.push(
+      '<div class="int-section"><h4>Заготовка: Node (Express)</h4><div class="int-snippet"><div class="head"><b>server.mjs</b><button class="btn" data-copy="node">копировать</button></div><pre data-body="node">' +
+        escapeHtml(data.node) +
+        '</pre></div></div>'
+    );
+
+    $('#int-body').innerHTML = parts.join('');
+    $('#int-status').textContent = '';
+  }
+
+  function eachIntBody(fn) {
+    Array.prototype.forEach.call(
+      document.querySelectorAll('#int-body pre[data-body]'),
+      function (node) {
+        fn(node);
+      }
+    );
+  }
+
+  function toggleToken() {
+    if (tokenShown) {
+      eachIntBody(function (node) {
+        node.textContent = node.textContent.split(realToken).join('<токен>');
+      });
+      tokenShown = false;
+      $('#int-token').textContent = 'подставить токен';
+      return;
+    }
+
+    api('/api/v1/admin/settings')
+      .then(function (data) {
+        realToken = data.portalToken || '';
+        eachIntBody(function (node) {
+          node.textContent = node.textContent.split('<токен>').join(realToken);
+        });
+        tokenShown = true;
+        $('#int-token').textContent = 'скрыть токен';
+      })
+      .catch(function (err) {
+        setStatus('не удалось получить токен: ' + err.message, 'err');
+      });
+  }
+
+  function downloadHttp() {
+    if (!integrationData) return;
+    var text = integrationData.http;
+    if (tokenShown && realToken) text = text.split('<токен>').join(realToken);
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = integrationData.page.slug + '.http';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () {
+      URL.revokeObjectURL(link.href);
+    }, 2000);
+  }
+
+  $('#integration-open').addEventListener('click', function () {
+    if (!state.slug) return;
+    integrationModal.hidden = false;
+    tokenShown = false;
+    $('#int-token').textContent = 'подставить токен';
+    $('#int-body').innerHTML = '<div class="muted">загружается…</div>';
+    api('/api/v1/admin/forms/' + state.slug + '/integration')
+      .then(function (data) {
+        integrationData = data;
+        renderIntegration(data);
+      })
+      .catch(function (err) {
+        $('#int-body').innerHTML = '<div class="muted">не загрузилось: ' + escapeHtml(err.message) + '</div>';
+      });
+  });
+
+  $('#int-close').addEventListener('click', function () {
+    integrationModal.hidden = true;
+  });
+
+  integrationModal.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') integrationModal.hidden = true;
+  });
+
+  $('#int-token').addEventListener('click', toggleToken);
+  $('#int-http').addEventListener('click', downloadHttp);
+
+  $('#int-body').addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-copy]');
+    if (!button) return;
+    var node = document.querySelector('#int-body pre[data-body="' + button.dataset.copy + '"]');
+    if (!node) return;
+    copyText(node.textContent, button.dataset.copy);
+  });
+
   loadSnapSettings();
   syncSnapInputs();
 

@@ -86,6 +86,7 @@ export function renderAdmin(): string {
   <select id="form-select" title="страница"></select>
   <button class="btn" id="new-page" title="создать страницу">+ Страница</button>
   <button class="btn" id="page-settings" title="настройки страницы">Настройки</button>
+  <button class="btn" id="integration-open" title="что нужно бэкенду для этой страницы">Мастер</button>
   <button class="btn" id="save">Сохранить</button>
   <button class="btn primary" id="publish">Опубликовать</button>
   <span id="draft-badge" class="draft-badge" hidden>черновик</span>
@@ -199,6 +200,22 @@ export function renderAdmin(): string {
       <input id="target-url" placeholder="http://…/webhook/…" style="flex: 2; margin-right: 6px">
       <button class="btn primary" id="target-save">Сохранить</button>
       <button class="btn" id="target-close">Закрыть</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="integration-modal" hidden>
+  <div class="modal-box wide">
+    <h3>Мастер подключения</h3>
+    <p class="modal-hint">Всё, что нужно бэкенду для этой страницы: адреса уже подставлены, токен — по кнопке. Готовые запросы вставляются в n8n через «Import from cURL».</p>
+    <div class="int-tools">
+      <button class="btn" id="int-token">подставить токен</button>
+      <button class="btn" id="int-http">скачать .http</button>
+      <a class="btn" href="/admin/help" target="_blank" rel="noopener">справка</a>
+      <span id="int-status" class="muted"></span>
+    </div>
+    <div id="int-body" class="int-body"><div class="muted">загружается…</div></div>
+    <div class="modal-actions">
+      <button class="btn" id="int-close">Закрыть</button>
     </div>
   </div>
 </div>

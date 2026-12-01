@@ -286,6 +286,30 @@ async function main() {
       methods.includes(`${PAGE}.doc`) && methods.includes(`${PAGE}.post_doc`),
     );
 
+    // --- мастер подключения ----------------------------------------------------
+    const integrationRes = await fetch(`${BASE}/api/v1/admin/forms/${PAGE}/integration`, {
+      headers: { cookie: session },
+    });
+    const integration = await integrationRes.json();
+    check(
+      'мастер: сниппеты и заготовки на месте',
+      integrationRes.ok &&
+        Array.isArray(integration.snippets) &&
+        integration.snippets.length > 0 &&
+        String(integration.python).includes('FastAPI') &&
+        String(integration.node).includes('express'),
+    );
+    check(
+      'мастер: адреса с шаблоном, токен не утекает',
+      String(integration.snippets?.[0]?.body ?? '').includes('<сид>') &&
+        JSON.stringify(integration).includes('<токен>') &&
+        !JSON.stringify(integration).includes(TOKEN),
+    );
+    check(
+      'мастер: в запросах есть статус этой страницы',
+      integration.snippets.some((item) => item.body.includes(`values/status`)),
+    );
+
     // --- скрытие и активность --------------------------------------------------
     check('скрытый элемент помечен', /class="el[^"]*is-hidden[^"]*" data-id="ghost"/.test(pageHtml));
     check('неактивный элемент помечен', /class="el[^"]*is-disabled[^"]*" data-id="off"/.test(pageHtml));
