@@ -3,6 +3,32 @@ import { basename, join } from 'node:path';
 import YAML from 'yaml';
 import { formSchema, type Form } from './model.js';
 
+/**
+ * Мягкая починка перед проверкой схемы: страница с устаревшим значением выбора
+ * должна грузиться, а не валить весь портал. Возвращает подсказки для лога.
+ */
+function repair(data: unknown, file: string): string[] {
+  const notes: string[] = [];
+  if (!data || typeof data !== 'object') return notes;
+  const elements = (data as { elements?: unknown }).elements;
+  if (!Array.isArray(elements)) return notes;
+
+  for (const element of elements) {
+    if (!element || typeof element !== 'object') continue;
+    const el = element as { id?: unknown; kind?: unknown; props?: Record<string, unknown> };
+    if (el.kind !== 'combo' || !el.props) continue;
+    const options = Array.isArray(el.props.options) ? el.props.options : [];
+    const value = el.props.value;
+    if (typeof value === 'string' && options.length > 0 && !options.includes(value)) {
+      notes.push(
+        `${basename(file)}: «${String(el.id)}» значение «${value}» не из вариантов — заменил на «${String(options[0])}»`,
+      );
+      el.props.value = options[0];
+    }
+  }
+  return notes;
+}
+
 function parseForm(file: string): Form {
   const raw = readFileSync(file, 'utf8');
   let data: unknown;
@@ -11,6 +37,7 @@ function parseForm(file: string): Form {
   } catch (err) {
     throw new Error(`${basename(file)}: YAML не разобрался — ${(err as Error).message}`);
   }
+  for (const note of repair(data, file)) console.warn(note);
   const parsed = formSchema.safeParse(data);
   if (!parsed.success) {
     const issues = parsed.error.issues
