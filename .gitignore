@@ -24,3 +24,5 @@ data/settings.yaml
 data/page-state.json
 # Черновики страниц — рабочие файлы, не в git.
 data/forms/*.draft.yaml
+# Списки вариантов от бэкенда — данные стенда.
+data/combo-options.json

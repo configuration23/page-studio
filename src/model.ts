@@ -207,6 +207,11 @@ export function methodsOf(form: Form): Method[] {
         event,
       });
     }
+    // у выбора есть ещё список вариантов: его можно прочитать и заменить из бэкенда
+    if (el.kind === 'combo') {
+      out.push({ name: `${form.slug}.options_${el.id}`, kind: 'get', elementId: el.id, elementKind: el.kind });
+      out.push({ name: `${form.slug}.post_options_${el.id}`, kind: 'post', elementId: el.id, elementKind: el.kind });
+    }
   }
   return out;
 }

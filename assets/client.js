@@ -285,12 +285,42 @@
     });
   }
 
+  /** Бэкенд прислал новый список вариантов — перестраиваем выпадающий список. */
+  function applyOptions(value) {
+    if (!value || !value.elementId) return;
+    var node = elById(value.elementId);
+    if (!node) return;
+    var select = node.querySelector('select');
+    if (!select) return;
+
+    var list = Array.isArray(value.options) ? value.options : [];
+    select.innerHTML = '';
+    if (!list.length) {
+      var empty = document.createElement('option');
+      empty.value = '';
+      empty.textContent = '— нет вариантов —';
+      empty.disabled = true;
+      empty.selected = true;
+      select.appendChild(empty);
+      return;
+    }
+    list.forEach(function (option) {
+      var item = document.createElement('option');
+      item.value = option;
+      item.textContent = option;
+      select.appendChild(item);
+    });
+    // выбор приходит отдельным сообщением; пока просто не оставляем пустоту
+    if (list.indexOf(select.value) < 0) select.value = list[0];
+  }
+
   if (window.EventSource) {
     var source = new EventSource('/api/v1/forms/' + PAGE + '/stream');
     source.onmessage = function (event) {
       try {
         var msg = JSON.parse(event.data);
         if (msg.id === '__ui') applyUi(msg.value);
+        else if (msg.id === '__options') applyOptions(msg.value);
         else apply(msg.id, msg.value);
       } catch (err) {
         /* битое сообщение не должно ронять страницу */

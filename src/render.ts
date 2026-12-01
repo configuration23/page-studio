@@ -1,4 +1,4 @@
-﻿import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EVENTS_OF, type Element, type Form } from './model.js';
 import type { Values } from './state.js';
@@ -111,7 +111,7 @@ function markupToHtml(source: string, startLevel = 2): string {
   return out.join('\n');
 }
 
-function renderInner(el: Element, value: unknown, items: GalleryItem[]): string {
+function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOptions?: string[]): string {
   const p = el.props;
   const label = el.label ? `<div class="cap">${escapeHtml(el.label)}</div>` : '';
 
@@ -133,13 +133,16 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[]): string 
       return `${label}<textarea class="inp" placeholder="${escapeHtml(p.placeholder ?? '')}"${max}>${escapeHtml(value)}</textarea>`;
     }
     case 'combo': {
-      const options = (p.options ?? [])
+      // список от бэкенда важнее статического из настроек
+      const list = comboOptions ?? p.options ?? [];
+      const options = list
         .map(
           (opt) =>
             `<option value="${escapeHtml(opt)}"${opt === value ? ' selected' : ''}>${escapeHtml(opt)}</option>`,
         )
         .join('');
-      return `${label}<select class="inp">${options}</select>`;
+      const empty = list.length ? '' : '<option value="" selected disabled>— нет вариантов —</option>';
+      return `${label}<select class="inp">${empty}${options}</select>`;
     }
     case 'check': {
       return `<label class="check"><input type="checkbox"${value ? ' checked' : ''}><span>${escapeHtml(el.label ?? '')}</span></label>`;
@@ -201,7 +204,13 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[]): string 
   }
 }
 
-function renderElement(el: Element, value: unknown, items: GalleryItem[], ui?: UiState): string {
+function renderElement(
+  el: Element,
+  value: unknown,
+  items: GalleryItem[],
+  ui?: UiState,
+  comboOptions?: string[],
+): string {
   const isOnload = el.kind === 'onload';
   // ui — уже итог: настройки элемента с учётом переопределений бэкенда
   const hidden = ui ? ui.hidden.includes(el.id) : el.hidden;
@@ -221,7 +230,7 @@ function renderElement(el: Element, value: unknown, items: GalleryItem[], ui?: U
     .filter(Boolean)
     .join(' ');
 
-  return `<div class="${classes}" data-id="${escapeHtml(el.id)}" data-kind="${el.kind}"${eventAttr(el)}${onload} style="${style}">${renderInner(el, value, items)}</div>`;
+  return `<div class="${classes}" data-id="${escapeHtml(el.id)}" data-kind="${el.kind}"${eventAttr(el)}${onload} style="${style}">${renderInner(el, value, items, comboOptions)}</div>`;
 }
 
 export type UiState = { hidden: string[]; disabled: string[] };
@@ -233,6 +242,8 @@ export type PageOptions = {
   badge?: string;
   /** Видимость и активность, которой управляет бэкенд. */
   ui?: UiState;
+  /** Списки вариантов от бэкенда: id элемента → варианты. */
+  comboOptions?: Record<string, string[]>;
 };
 
 export function renderPage(
@@ -246,7 +257,9 @@ export function renderPage(
   const height = form.canvas.height ?? bottom + 40;
 
   const elements = form.elements
-    .map((el) => renderElement(el, values[el.id], galleries[el.id] ?? [], options.ui))
+    .map((el) =>
+      renderElement(el, values[el.id], galleries[el.id] ?? [], options.ui, options.comboOptions?.[el.id]),
+    )
     .join('\n      ');
 
   const nav = (options.nav ?? [])

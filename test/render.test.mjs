@@ -45,6 +45,20 @@ test('выбранный вариант combo помечен', () => {
   assert.ok(html.includes('<option value="неон" selected>'));
 });
 
+test('список вариантов от бэкенда важнее статического', () => {
+  const html = renderPage(form, { pick: 'Проект 2' }, {}, {
+    comboOptions: { pick: ['Проект 1', 'Проект 2'] },
+  });
+  assert.ok(html.includes('<option value="Проект 1">'), 'первый вариант из бэкенда');
+  assert.ok(html.includes('<option value="Проект 2" selected>'), 'выбранный вариант из бэкенда');
+  assert.ok(!html.includes('акварель'), 'статические варианты не показываются');
+});
+
+test('пустой список от бэкенда показывает заглушку', () => {
+  const html = renderPage(form, {}, {}, { comboOptions: { pick: [] } });
+  assert.ok(html.includes('— нет вариантов —'));
+});
+
 test('пустая галерея показывает текст из props', () => {
   const html = renderPage(form, {}, {}, '');
   assert.ok(html.includes('data-empty="Пока пусто"'));

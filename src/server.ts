@@ -11,6 +11,7 @@ import { pushEvent } from './push.js';
 import { TargetStore } from './targets.js';
 import { SettingsStore } from './settings.js';
 import { PageStateStore, PAGE_STATES } from './pagestate.js';
+import { ComboOptionsStore, validateOptions } from './combo.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
@@ -38,6 +39,20 @@ const settings = new SettingsStore(config.dataDir, process.env.DEFAULT_PAGE?.tri
 
 /** Состояние страницы целиком — для списка страниц. */
 const pageStates = new PageStateStore(config.dataDir);
+
+/** Списки вариантов, которые бэкенд присылает на страницу (общие для всех). */
+const combos = new ComboOptionsStore(config.dataDir);
+
+/** Что показать в выборе: список бэкенда, если он был, иначе варианты из настроек. */
+function comboOptionsOf(form: Form): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const el of form.elements) {
+    if (el.kind !== 'combo') continue;
+    const override = combos.get(form.slug, el.id);
+    if (override) out[el.id] = override;
+  }
+  return out;
+}
 
 function indexHeading(): { title?: string; lead?: string } {
   const { indexTitle, indexLead } = settings.get();
@@ -72,6 +87,9 @@ function indexItems(): Array<{
 const state = new StateStore(config.dataDir);
 const images = new ImageStore(config.dataDir);
 const log = new CallLog(200, join(config.logsDir, 'calls.jsonl'));
+
+// состояние спрашивает у хранилища актуальные варианты, чтобы не затирать выбор
+state.setComboResolver((slug, id) => combos.get(slug, id));
 
 const SID_RE = /^[a-f0-9]{8,32}$/;
 const STATUS_STATES = ['idle', 'queued', 'running', 'done', 'failed'];
@@ -447,6 +465,7 @@ app.get('/p/:slug', async (req, reply) => {
         nav,
         badge: isDraft ? 'черновик' : '',
         ui: effectiveUi(form),
+        comboOptions: comboOptionsOf(form),
       }),
     );
 });
@@ -483,6 +502,63 @@ app.get('/api/v1/forms/:slug/manifest', async (req) => {
     aliases: form.aliases,
     targets: targets.list().map((t) => t.name),
   };
+});
+
+/** Список вариантов «Выбора»: что реально видит страница. */
+app.get('/api/v1/forms/:slug/values/:id/options', async (req) => {
+  const params = req.params as { slug: string; id: string };
+  const form = getForm(params.slug);
+  const el = getElement(form, params.id);
+  if (el.kind !== 'combo') throw new HttpError(400, `«${el.id}» (${el.kind}) не выбор`);
+
+  const override = combos.get(form.slug, el.id);
+  return {
+    options: override ?? el.props.options ?? [],
+    source: override ? 'backend' : 'form',
+  };
+});
+
+/**
+ * Бэкенд заменяет список вариантов — общий для всех посетителей. Если выбранное
+ * значение не прислали, страница выбирает первый вариант.
+ */
+app.post('/api/v1/forms/:slug/values/:id/options', async (req, reply) => {
+  if (!authorized(req)) throw new HttpError(401, 'нужен токен портала');
+  const params = req.params as { slug: string; id: string };
+  const form = getForm(params.slug);
+  const el = getElement(form, params.id);
+  if (el.kind !== 'combo') throw new HttpError(400, `«${el.id}» (${el.kind}) не выбор`);
+
+  const sid = requireSid(req);
+  const body = (req.body ?? {}) as { options?: unknown; value?: unknown };
+  const checked = validateOptions(body.options);
+  if ('error' in checked) throw new HttpError(400, checked.error);
+
+  const options = checked.options;
+  combos.set(form.slug, el.id, options);
+
+  const wanted = typeof body.value === 'string' ? body.value.trim() : '';
+  const selected = wanted && options.includes(wanted) ? wanted : (options[0] ?? '');
+  state.set(form, sid, el.id, selected);
+
+  // список общий: сначала сообщаем его всем, затем чиним выбор у остальных сессий
+  state.broadcast(form.slug, {
+    id: '__options',
+    value: { elementId: el.id, options },
+    version: 0,
+  });
+  state.fixCombo(form, el.id, options);
+
+  log.add({
+    kind: 'value',
+    page: form.slug,
+    name: `${form.slug}.post_options_${el.id}`,
+    sid,
+    ok: true,
+    note: `${options.length} вариантов`,
+  });
+
+  return reply.send({ options, value: selected, source: 'backend' });
 });
 
 app.get('/api/v1/forms/:slug/values/:id', async (req) => {
@@ -920,6 +996,7 @@ app.delete('/api/v1/admin/forms/:slug', async (req, reply) => {
   drafts.delete(slug);
   state.removeForm(slug);
   pageStates.remove(slug);
+  combos.removeForm(slug);
   log.add({ kind: 'value', page: slug, name: 'admin.delete', ok: true });
   return { ok: true, removed: slug };
 });

@@ -231,6 +231,56 @@ async function main() {
     });
     check('combo: вариант из списка записывается', goodCombo.res.ok && goodCombo.body.value === 'Второй');
 
+    // список вариантов из бэкенда
+    check(
+      'манифест: у выбора есть методы вариантов',
+      methods.includes(`${PAGE}.options_kind`) && methods.includes(`${PAGE}.post_options_kind`),
+    );
+
+    const setOptions = await api(`/api/v1/forms/${PAGE}/values/kind/options?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ options: ['Проект 1', 'Проект 2'] }),
+    });
+    check(
+      'бэкенд заменяет список вариантов',
+      setOptions.res.ok && setOptions.body.options?.length === 2 && setOptions.body.value === 'Проект 1',
+      JSON.stringify(setOptions.body),
+    );
+
+    const readOptions = await api(`/api/v1/forms/${PAGE}/values/kind/options`);
+    check(
+      'список вариантов читается',
+      readOptions.body.options?.[0] === 'Проект 1' && readOptions.body.source === 'backend',
+    );
+
+    const pageWithOptions = await api(`/p/${PAGE}?sid=${sid}`);
+    const optionsHtml = String(pageWithOptions.body);
+    check(
+      'на странице варианты из бэкенда',
+      optionsHtml.includes('Проект 1') &&
+        optionsHtml.includes('Проект 2') &&
+        !optionsHtml.includes('Первый'),
+    );
+
+    const optionsWithValue = await api(`/api/v1/forms/${PAGE}/values/kind/options?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ options: ['Проект 1', 'Проект 2'], value: 'Проект 2' }),
+    });
+    const readValue = await api(`/api/v1/forms/${PAGE}/values/kind?sid=${sid}`);
+    check(
+      'выбор из присланного списка сохраняется',
+      optionsWithValue.body.value === 'Проект 2' && readValue.body.value === 'Проект 2',
+    );
+
+    const badOptions = await api(`/api/v1/forms/${PAGE}/values/kind/options?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ options: ['Повтор', 'Повтор'] }),
+    });
+    check('список с повтором отклоняется', badOptions.res.status === 400, `код ${badOptions.res.status}`);
+
     check(
       'манифест: у текста есть методы обмена',
       methods.includes(`${PAGE}.doc`) && methods.includes(`${PAGE}.post_doc`),

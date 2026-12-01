@@ -4,3 +4,4 @@ import '../test/model.test.mjs';
 import '../test/state.test.mjs';
 import '../test/render.test.mjs';
 import '../test/forms.test.mjs';
+import '../test/combo.test.mjs';

@@ -8,6 +8,9 @@ export type StatusValue = { state: 'idle' | 'queued' | 'running' | 'done' | 'fai
 export type ImageValue = { imageId: string } | null;
 export type Change = { id: string; value: unknown; version: number };
 
+/** Откуда взять варианты выбора: список бэкенда или null (тогда из настроек). */
+export type ComboResolver = (slug: string, id: string) => string[] | null;
+
 /** Итоговая видимость страницы: что скрыто и что неактивно (по настройкам формы). */
 export type UiState = { hidden: string[]; disabled: string[] };
 
@@ -63,6 +66,12 @@ export class StateStore {
   private readonly byForm = new Map<string, Map<string, Values>>();
   private readonly emitter = new EventEmitter();
   private version = 0;
+  private comboResolver: ComboResolver | null = null;
+
+  /** Списки вариантов живут отдельно от состояния; отсюда их видно через резолвер. */
+  setComboResolver(resolver: ComboResolver): void {
+    this.comboResolver = resolver;
+  }
 
   constructor(
     dataDir: string,
@@ -148,7 +157,7 @@ export class StateStore {
     }
     for (const el of form.elements) {
       if (el.kind !== 'combo') continue;
-      const options = el.props.options ?? [];
+      const options = this.comboResolver?.(form.slug, el.id) ?? el.props.options ?? [];
       const current = values[el.id];
       if (typeof current !== 'string' || !options.includes(current)) {
         values[el.id] = options[0] ?? '';
@@ -206,6 +215,21 @@ export class StateStore {
     if (!sessions) return;
     for (const sid of sessions.keys()) {
       this.emitter.emit(this.key(slug, sid), { ...change, version: this.version });
+    }
+  }
+
+  /** Бэкенд заменил список вариантов: у кого выбранного больше нет — берём первый. */
+  fixCombo(form: Form, id: string, options: string[]): void {
+    const sessions = this.byForm.get(form.slug);
+    if (!sessions) return;
+    for (const [sid, values] of sessions) {
+      const current = values[id];
+      if (typeof current === 'string' && options.includes(current)) continue;
+      const next = options[0] ?? '';
+      values[id] = next;
+      this.persist(form.slug, sid, values);
+      this.version += 1;
+      this.emitter.emit(this.key(form.slug, sid), { id, value: next, version: this.version });
     }
   }
 

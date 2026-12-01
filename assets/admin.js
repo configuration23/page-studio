@@ -32,7 +32,7 @@
       ic: '▾',
       props: ['options', 'value'],
       hint: 'выбор из вариантов',
-      detail: 'Список вариантов на выбор. «Варианты» — по одному в строке. Бэкенд получает выбранную строку, а post_<id> может установить любой из вариантов. Значение по умолчанию — первый вариант.'
+      detail: 'Выпадающий список. «Варианты» — по одному в строке, это запасной список: при загрузке страницы бэкенд может прислать свой (метод post_options_<id>), и тогда показывается он. Бэкенд получает выбранную строку, а post_<id> устанавливает вариант из списка.'
     },
     {
       kind: 'check',
@@ -725,6 +725,10 @@
     (EVENTS[el.kind] || []).forEach(function (event) {
       list.push({ name: state.slug + '.' + event + '_' + el.id, kind: 'event', title: 'событие' });
     });
+    if (el.kind === 'combo') {
+      list.push({ name: state.slug + '.options_' + el.id, kind: 'get', title: 'прочитать варианты' });
+      list.push({ name: state.slug + '.post_options_' + el.id, kind: 'post', title: 'записать варианты' });
+    }
     return list;
   }
 
