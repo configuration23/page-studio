@@ -1255,6 +1255,56 @@
     }, 2000);
   }
 
+  function fillLogPages() {
+    var box = $('#int-log-page');
+    var options = ['<option value="">все страницы</option>'];
+    Array.prototype.forEach.call(select.options, function (option) {
+      options.push(
+        '<option value="' + escapeHtml(option.value) + '">' + escapeHtml(option.textContent) + '</option>'
+      );
+    });
+    box.innerHTML = options.join('');
+    box.value = state.slug || '';
+  }
+
+  function loadLog() {
+    var page = $('#int-log-page').value;
+    var errors = $('#int-log-errors').checked ? '1' : '';
+    $('#int-log-status').textContent = 'загружаю…';
+    api(
+      '/api/v1/admin/log?limit=40' +
+        (page ? '&page=' + encodeURIComponent(page) : '') +
+        (errors ? '&errors=1' : '')
+    )
+      .then(function (data) {
+        var entries = data.entries || [];
+        $('#int-log-status').textContent = entries.length ? entries.length + ' записей' : '';
+        var box = $('#int-log-rows');
+        if (!entries.length) {
+          box.innerHTML = '<div class="empty">пусто</div>';
+          return;
+        }
+        box.innerHTML = entries
+          .map(function (entry) {
+            var time = new Date(entry.ts).toLocaleTimeString();
+            var title = entry.name + (entry.note ? ' — ' + entry.note : '');
+            return (
+              '<div class="row' + (entry.ok ? '' : ' fail') + '">' +
+              '<span>' + escapeHtml(time) + '</span>' +
+              '<span class="name" title="' + escapeHtml(title) + '">' + escapeHtml(entry.name) +
+              (entry.note ? ' · ' + escapeHtml(entry.note) : '') + '</span>' +
+              '<span>' + (entry.ok ? 'ok' : 'fail') + '</span>' +
+              '<span>' + (entry.ms != null ? entry.ms + ' мс' : '') + '</span>' +
+              '</div>'
+            );
+          })
+          .join('');
+      })
+      .catch(function (err) {
+        $('#int-log-status').textContent = 'ошибка: ' + err.message;
+      });
+  }
+
   function showEcho() {
     if (!state.slug) return;
     api('/api/v1/admin/echo/' + state.slug)
@@ -1278,6 +1328,8 @@
       .then(function (data) {
         integrationData = data;
         renderIntegration(data);
+        fillLogPages();
+        loadLog();
         showEcho();
       })
       .catch(function (err) {
@@ -1311,6 +1363,30 @@
 
   $('#int-token').addEventListener('click', toggleToken);
   $('#int-http').addEventListener('click', downloadHttp);
+
+  $('#int-log-page').addEventListener('change', loadLog);
+  $('#int-log-errors').addEventListener('change', loadLog);
+  $('#int-log-refresh').addEventListener('click', loadLog);
+
+  $('#int-mock').addEventListener('click', function () {
+    api('/api/v1/admin/mock')
+      .then(function (data) {
+        if (!data.alive) {
+          setStatus('мок не запущен: ' + data.url, 'err');
+          return null;
+        }
+        return api('/api/v1/admin/targets/mock', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: data.url }),
+        }).then(function () {
+          setStatus('цель «mock» создана — выбери её у элемента', 'ok');
+        });
+      })
+      .catch(function (err) {
+        setStatus('мок недоступен: ' + err.message, 'err');
+      });
+  });
 
   $('#int-body').addEventListener('click', function (event) {
     var button = event.target.closest('button[data-copy]');

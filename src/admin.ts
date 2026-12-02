@@ -211,8 +211,19 @@ export function renderAdmin(): string {
       <button class="btn" id="int-token">подставить токен</button>
       <button class="btn" id="int-http">скачать .http</button>
       <button class="btn" id="int-echo">включить эхо</button>
+      <button class="btn" id="int-mock">подключить мок</button>
       <a class="btn" href="/admin/help" target="_blank" rel="noopener">справка</a>
       <span id="int-status" class="muted"></span>
+    </div>
+    <div class="int-journal">
+      <div class="int-journal-head">
+        <b>Журнал</b>
+        <select id="int-log-page"></select>
+        <label class="inline"><input type="checkbox" id="int-log-errors"> только ошибки</label>
+        <button class="btn" id="int-log-refresh">обновить</button>
+        <span id="int-log-status" class="muted"></span>
+      </div>
+      <div id="int-log-rows" class="int-log"></div>
     </div>
     <div id="int-body" class="int-body"><div class="muted">загружается…</div></div>
     <div class="modal-actions">

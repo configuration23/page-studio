@@ -902,6 +902,33 @@ app.get('/api/v1/admin/echo/:page', async (req, reply) => {
   return { entries: echoes.get(page) ?? [] };
 });
 
+/** Журнал для мастера: последние вызовы с фильтром по странице. */
+app.get('/api/v1/admin/log', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const query = (req.query ?? {}) as { page?: string; errors?: string; limit?: string };
+  const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
+  return {
+    entries: log.list({
+      page: typeof query.page === 'string' && query.page ? query.page : undefined,
+      onlyErrors: query.errors === '1',
+      limit,
+    }),
+  };
+});
+
+/** Мок-бэкенд: куда его подключать и жив ли он. */
+app.get('/api/v1/admin/mock', async (req, reply) => {
+  requireAdminApi(req, reply);
+  let alive = false;
+  try {
+    const res = await fetch(config.mockUrl, { method: 'GET', signal: AbortSignal.timeout(1500) });
+    alive = res.status < 500;
+  } catch {
+    alive = false;
+  }
+  return { url: config.mockUrl, alive };
+});
+
 app.post('/api/v1/admin/targets/:name/test', async (req, reply) => {
   requireAdminApi(req, reply);
   const name = (req.params as { name: string }).name;

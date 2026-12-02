@@ -33,6 +33,8 @@ export type Config = {
   token: string;
   maxImageBytes: number;
   publicUrl: string;
+  /** Куда указывает кнопка «подключить мок»: демо-драйвер рядом с порталом. */
+  mockUrl: string;
 };
 
 function int(value: string | undefined, fallback: number): number {
@@ -55,5 +57,6 @@ export function loadConfig(): Config {
     token,
     maxImageBytes: int(process.env.MAX_IMAGE_BYTES, 20 * 1024 * 1024),
     publicUrl: process.env.PUBLIC_URL ?? `http://127.0.0.1:${port}`,
+    mockUrl: process.env.MOCK_URL ?? 'http://ps-demo:7100/webhook/gen-push',
   };
 }

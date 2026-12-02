@@ -85,6 +85,17 @@ select:focus, input:focus, textarea:focus { border-color: var(--accent); }
 .int-snippet pre { margin: 0; max-height: 220px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .int-targets { font-size: 12px; color: var(--muted); }
 
+/* журнал в мастере */
+.int-journal { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; background: var(--panel); }
+.int-journal-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.int-journal-head select { min-width: 170px; }
+.int-journal-head label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.int-log { max-height: 190px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+.int-log .row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 54px 56px; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.int-log .row.fail { color: #ff8b84; }
+.int-log .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.int-log .empty { color: var(--muted); font-family: inherit; }
+
 #status.err { color: #ff8b84; }
 #status.ok { color: #6fdd8b; }
 

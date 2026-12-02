@@ -88,6 +88,8 @@ GET  /api/v1/forms/<slug>/stream            SSE: изменения состоя
 GET  /api/v1/admin/forms/<slug>/integration мастер подключения: запросы и заготовки
 POST /api/v1/echo                          эхо-приёмник: сохраняет payload события
 GET  /api/v1/admin/echo/<slug>             последние payload'ы для страницы
+GET  /api/v1/admin/log?page=&errors=1      журнал для мастера: фильтр по странице
+GET  /api/v1/admin/mock                    мок-бэкенд: адрес и доступность
 POST /api/v1/admin/targets/<name>/test     проверить цель: отправить пробное событие
 GET  /api/v1/forms/<slug>/state             состояние страницы (общее, без sid)
 POST /api/v1/forms/<slug>/state             бэкенд: записать состояние страницы

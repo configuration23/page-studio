@@ -45,6 +45,15 @@ export class CallLog {
     return this.items.slice(-limit).reverse();
   }
 
+  /** Журнал для админки: фильтр по странице и «только ошибки». */
+  list(options: { page?: string; onlyErrors?: boolean; limit?: number } = {}): LogEntry[] {
+    const { page, onlyErrors = false, limit = 50 } = options;
+    let items = this.items.slice().reverse();
+    if (page) items = items.filter((entry) => entry.page === page);
+    if (onlyErrors) items = items.filter((entry) => !entry.ok);
+    return items.slice(0, limit);
+  }
+
   private persist(record: LogEntry): void {
     if (!this.file) return;
     try {

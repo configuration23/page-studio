@@ -338,6 +338,24 @@ async function main() {
       headers: { cookie: session },
     });
 
+    // --- журнал и мок ----------------------------------------------------------
+    const adminLog = await fetch(`${BASE}/api/v1/admin/log?limit=5`, { headers: { cookie: session } });
+    const logBody = await adminLog.json().catch(() => ({}));
+    check('журнал доступен админу', adminLog.ok && Array.isArray(logBody.entries));
+
+    const logErrors = await fetch(`${BASE}/api/v1/admin/log?errors=1&limit=5`, {
+      headers: { cookie: session },
+    });
+    check('журнал фильтрует по ошибкам', logErrors.ok);
+
+    const mockRes = await fetch(`${BASE}/api/v1/admin/mock`, { headers: { cookie: session } });
+    const mockBody = await mockRes.json().catch(() => ({}));
+    check(
+      'мок отвечает о себе',
+      mockRes.ok && typeof mockBody.alive === 'boolean' && typeof mockBody.url === 'string',
+      JSON.stringify(mockBody),
+    );
+
     // --- скрытие и активность --------------------------------------------------
     check('скрытый элемент помечен', /class="el[^"]*is-hidden[^"]*" data-id="ghost"/.test(pageHtml));
     check('неактивный элемент помечен', /class="el[^"]*is-disabled[^"]*" data-id="off"/.test(pageHtml));
