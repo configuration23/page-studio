@@ -309,9 +309,12 @@ const STATE_LABEL: Record<string, string> = {
   running: 'в работе',
   done: 'работает',
   failed: 'ошибка',
+  ok: 'на связи',
+  off: 'не проверяется',
+  stale: 'давно не проверялось',
 };
 
-/** Состояние страницы в списке: видно, что живо, ещё до открытия. */
+/** Статус страницы в списке: считается на сервере, а не берётся из записи бэкенда. */
 function stateBadge(state?: { state: string; text?: string }): string {
   const name = state?.state ?? 'idle';
   const text = state?.text || STATE_LABEL[name] || STATE_LABEL.idle;
@@ -325,6 +328,7 @@ export function renderIndex(
     lead?: string;
     elements: number;
     state?: { state: string; text?: string; ts?: string };
+    health?: { state: string; text?: string; ts?: string };
   }>,
   view: 'cards' | 'rows' | 'compact' = 'cards',
   heading: { title?: string; lead?: string } = {},
@@ -339,7 +343,7 @@ export function renderIndex(
       <h2>${escapeHtml(item.title)}</h2>
       ${item.lead ? `<p>${escapeHtml(item.lead)}</p>` : ''}
       <div class="meta">${item.elements} элемент(ов)</div>
-      ${stateBadge(item.state)}
+      ${stateBadge(item.health ?? item.state)}
     </a>`,
     )
     .join('\n    ');
@@ -375,10 +379,14 @@ ${CSS}
 .page .meta { font-size: 12px; color: #6b7280; }
 .card-state { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 12px; color: #6b7280; }
 .card-state i { width: 8px; height: 8px; border-radius: 50%; background: #9aa3ae; flex: none; }
-.card-state.state-done i { background: #2ea043; }
+.card-state.state-done i,
+.card-state.state-ok i { background: #2ea043; }
 .card-state.state-queued i,
 .card-state.state-running i { background: #4f8cff; }
-.card-state.state-failed i { background: #f85149; }
+.card-state.state-failed i,
+.card-state.state-fail i { background: #f85149; }
+.card-state.state-stale i { background: #d29922; }
+.card-state.state-off i { background: #6b7787; }
 .index .admin { margin-top: 28px; font-size: 13px; }
 .index .admin a { color: var(--muted); }
 
@@ -472,7 +480,7 @@ ${CSS}
     fetch('/api/v1/pages')
       .then(function (res) { return res.json(); })
       .then(function (data) {
-        (data.pages || []).forEach(function (page) { paint(page.slug, page.state); });
+        (data.pages || []).forEach(function (page) { paint(page.slug, page.health || page.state); });
       })
       .catch(function () { /* список просто останется прежним */ });
   }

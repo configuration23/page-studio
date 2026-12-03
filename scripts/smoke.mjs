@@ -197,6 +197,11 @@ async function main() {
     const pagesApi = await api('/api/v1/pages');
     const listed = (pagesApi.body.pages ?? []).find((item) => item.slug === PAGE);
     check('список страниц показывает состояние', listed?.state?.state === 'done', JSON.stringify(listed?.state));
+    check(
+      'список считает статус, а не берёт запись бэкенда',
+      listed?.health?.state === 'ok',
+      JSON.stringify(listed?.health),
+    );
 
     // --- значения и событие --------------------------------------------------
     const sid = randomBytes(6).toString('hex');

@@ -10,20 +10,30 @@ export type PageState = {
   ts?: string;
 };
 
+/** Последняя попытка доставки события на цель — чтобы видеть «жив ли бэкенд». */
+export type Delivery = {
+  ts: string;
+  ok: boolean;
+  note?: string;
+};
+
+/** Запись на диске: состояние бэкенда плюс служебная доставка. */
+type Record_ = PageState & { delivery?: Delivery };
+
 /**
  * Состояние страницы целиком — одно на всех, без привязки к посетителю.
  * Нужно, чтобы список страниц показывал «работает / лежит» ещё до открытия.
  */
 export class PageStateStore {
   private readonly file: string;
-  private data: Record<string, PageState> = {};
+  private data: Record<string, Record_> = {};
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.file = join(dataDir, 'page-state.json');
     if (existsSync(this.file)) {
       try {
-        const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, PageState>;
+        const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, Record_>;
         if (parsed && typeof parsed === 'object') this.data = parsed;
       } catch {
         this.data = {};
@@ -40,15 +50,31 @@ export class PageStateStore {
   }
 
   get(slug: string): PageState {
-    return this.data[slug] ?? { state: 'idle' };
+    const record = this.data[slug];
+    if (!record) return { state: 'idle' };
+    return { state: record.state, text: record.text, ts: record.ts };
   }
 
   set(slug: string, state: PageStateName, text?: string): PageState {
-    const next: PageState = { state, ts: new Date().toISOString() };
-    if (text) next.text = text.slice(0, 200);
-    this.data[slug] = next;
+    const record: Record_ = { ...(this.data[slug] ?? {}), state, ts: new Date().toISOString() };
+    if (text) record.text = text.slice(0, 200);
+    else delete record.text;
+    this.data[slug] = record;
     this.save();
-    return next;
+    return this.get(slug);
+  }
+
+  /** Запомнить, дошло ли событие до цели: по этому видно, отвечает ли бэкенд. */
+  touch(slug: string, ok: boolean, note?: string): void {
+    const record = this.data[slug] ?? { state: 'idle' as PageStateName };
+    record.delivery = { ts: new Date().toISOString(), ok };
+    if (note) record.delivery.note = note.slice(0, 200);
+    this.data[slug] = record;
+    this.save();
+  }
+
+  delivery(slug: string): Delivery | null {
+    return this.data[slug]?.delivery ?? null;
   }
 
   remove(slug: string): void {

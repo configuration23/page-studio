@@ -13,6 +13,7 @@ import { SettingsStore } from './settings.js';
 import { PageStateStore, PAGE_STATES } from './pagestate.js';
 import { ComboOptionsStore, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
+import { pageHealth } from './health.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
@@ -68,12 +69,23 @@ function effectiveUi(form: Form): { hidden: string[]; disabled: string[] } {
   };
 }
 
+/** Статус для списка: считается из формы, состояния бэкенда и последней доставки. */
+function healthOf(form: Form) {
+  return pageHealth({
+    form,
+    hasTarget: (name) => targets.get(name) !== null,
+    stored: pageStates.get(form.slug),
+    delivery: pageStates.delivery(form.slug),
+  });
+}
+
 function indexItems(): Array<{
   slug: string;
   title: string;
   lead?: string;
   elements: number;
   state: { state: string; text?: string; ts?: string };
+  health: { state: string; text: string; ts?: string };
 }> {
   return [...forms.values()]
     .filter((form) => !form.hidden)
@@ -83,6 +95,7 @@ function indexItems(): Array<{
       lead: form.lead,
       elements: form.elements.length,
       state: pageStates.get(form.slug),
+      health: healthOf(form),
     }));
 }
 const state = new StateStore(config.dataDir);
@@ -374,6 +387,7 @@ app.get('/api/v1/pages', async () => ({
       slug: form.slug,
       title: form.title,
       state: pageStates.get(form.slug),
+      health: healthOf(form),
     })),
 }));
 
@@ -693,7 +707,12 @@ app.post('/api/v1/forms/:slug/events/:id', async (req, reply) => {
   lastEventAt.set(debounceKey, now);
 
   if (url) {
-    void pushEvent(url, payload, log, { page: form.slug, name: `${form.slug}.${event}_${el.id}`, sid });
+    void pushEvent(url, payload, log, { page: form.slug, name: `${form.slug}.${event}_${el.id}`, sid }).then(
+      (result) => {
+        // по последней доставке список понимает, отвечает ли бэкенд
+        pageStates.touch(form.slug, result.ok, result.note);
+      },
+    );
   }
   log.add({
     kind: 'event',
