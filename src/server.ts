@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+﻿import { createReadStream } from 'node:fs';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { parse as parseQuery } from 'node:querystring';
@@ -71,11 +71,13 @@ function effectiveUi(form: Form): { hidden: string[]; disabled: string[] } {
 
 /** Статус для списка: считается из формы, состояния бэкенда и последней доставки. */
 function healthOf(form: Form) {
+  const minutes = settings.get().staleMinutes ?? 30;
   return pageHealth({
     form,
     hasTarget: (name) => targets.get(name) !== null,
     stored: pageStates.get(form.slug),
     delivery: pageStates.delivery(form.slug),
+    staleMs: Math.max(1, minutes) * 60_000,
   });
 }
 
@@ -1130,12 +1132,19 @@ app.get('/api/v1/admin/settings', async (req, reply) => {
     listView: settings.get().listView ?? 'cards',
     indexTitle: settings.get().indexTitle ?? '',
     indexLead: settings.get().indexLead ?? '',
+    staleMinutes: settings.get().staleMinutes ?? 30,
   };
 });
 
 app.put('/api/v1/admin/settings', async (req, reply) => {
   requireAdminApi(req, reply);
-  const body = (req.body ?? {}) as { defaultPage?: unknown; listView?: unknown; indexTitle?: unknown; indexLead?: unknown };
+  const body = (req.body ?? {}) as {
+    defaultPage?: unknown;
+    listView?: unknown;
+    indexTitle?: unknown;
+    indexLead?: unknown;
+    staleMinutes?: unknown;
+  };
 
   // меняем только то, что пришло: иначе правка вида списка сбрасывала бы страницу по умолчанию
   if ('defaultPage' in body) {
@@ -1145,6 +1154,13 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
   }
   if ('indexTitle' in body || 'indexLead' in body) {
     settings.setIndexText(String(body.indexTitle ?? ''), String(body.indexLead ?? ''));
+  }
+  if ('staleMinutes' in body) {
+    const minutes = Math.trunc(Number(body.staleMinutes));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) {
+      throw new HttpError(400, 'устаревание: от 1 до 1440 минут');
+    }
+    settings.setStaleMinutes(minutes);
   }
   if ('listView' in body) {
     const listView = String(body.listView ?? '').trim();
@@ -1160,6 +1176,7 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     listView: settings.get().listView ?? 'cards',
     indexTitle: settings.get().indexTitle ?? '',
     indexLead: settings.get().indexLead ?? '',
+    staleMinutes: settings.get().staleMinutes ?? 30,
   };
 });
 

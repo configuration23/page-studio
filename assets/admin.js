@@ -234,7 +234,7 @@
     showGuideY(null);
   }
 
-  var state = { slug: null, form: null, selected: null, dirty: false, dragging: false, hasDraft: false, targets: [], defaultPage: '', listView: 'cards', indexTitle: '', indexLead: '' };
+  var state = { slug: null, form: null, selected: null, dirty: false, dragging: false, hasDraft: false, targets: [], defaultPage: '', listView: 'cards', indexTitle: '', indexLead: '', staleMinutes: 30 };
   var history = [];
   var HISTORY_LIMIT = 20;
   var armSnapshot = true;
@@ -1005,6 +1005,7 @@
     $('#page-list-view').value = state.listView || 'cards';
     $('#index-title').value = state.indexTitle;
     $('#index-lead').value = state.indexLead;
+    $('#stale-minutes').value = state.staleMinutes;
     pageModal.hidden = false;
     $('#page-title').focus();
   });
@@ -1111,6 +1112,22 @@
         })
         .catch(function (err) {
           setStatus('не удалось сохранить заголовок списка: ' + err.message, 'err');
+        });
+    }
+
+    var staleMinutes = parseInt($('#stale-minutes').value, 10);
+    if (staleMinutes >= 1 && staleMinutes <= 1440 && staleMinutes !== state.staleMinutes) {
+      api('/api/v1/admin/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ staleMinutes: staleMinutes })
+      })
+        .then(function () {
+          state.staleMinutes = staleMinutes;
+          setStatus('устаревание: ' + staleMinutes + ' мин', 'ok');
+        })
+        .catch(function (err) {
+          setStatus('не удалось сохранить устаревание: ' + err.message, 'err');
         });
     }
 
@@ -1901,6 +1918,7 @@
       state.listView = data.listView || 'cards';
       state.indexTitle = data.indexTitle || '';
       state.indexLead = data.indexLead || '';
+      state.staleMinutes = data.staleMinutes ?? 30;
     })
     .catch(function () {
       // без настроек живём: галочка просто окажется снятой

@@ -13,6 +13,8 @@ export type Settings = {
   indexTitle?: string;
   /** Подпись под заголовком списка. */
   indexLead?: string;
+  /** Через сколько минут без событий статус страницы считается неподтверждённым. */
+  staleMinutes?: number;
 };
 
 /** Настройки портала, которые не относятся к отдельной странице. */
@@ -66,6 +68,11 @@ export class SettingsStore {
     else delete this.data.indexTitle;
     if (lead) this.data.indexLead = lead.slice(0, 300);
     else delete this.data.indexLead;
+    this.save();
+  }
+
+  setStaleMinutes(minutes: number): void {
+    this.data.staleMinutes = minutes;
     this.save();
   }
 }

@@ -131,6 +131,7 @@ export function renderAdmin(): string {
         <h4>Портал</h4>
         <label>Заголовок списка<input id="index-title" autocomplete="off" placeholder="Страницы"></label>
         <label>Подпись списка<input id="index-lead" autocomplete="off" placeholder="короткое описание портала"></label>
+        <label>Устаревает через, мин<input id="stale-minutes" type="number" min="1" max="1440" step="1" placeholder="30"></label>
         <label>Список страниц
           <select id="page-list-view">
             <option value="cards">плитка</option>
@@ -139,7 +140,7 @@ export function renderAdmin(): string {
           </select>
         </label>
         <label class="check-row"><input type="checkbox" id="page-default"> открывать при входе на портал</label>
-        <p class="modal-hint">Заголовок и вид — для адреса <code>/pages</code>. Галочка выше делает эту страницу входной: корень портала ведёт на неё.</p>
+        <p class="modal-hint">Заголовок и вид — для адреса <code>/pages</code>. «Устаревает через» — сколько минут «на связи» считается правдой без новых событий. Галочка выше делает эту страницу входной: корень портала ведёт на неё.</p>
       </section>
       <section>
         <h4>Страница</h4>

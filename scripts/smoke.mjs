@@ -445,6 +445,15 @@ async function main() {
     const rowsPage = await api('/pages');
     check('вид списка применяется', viewChanged.ok && String(rowsPage.body).includes('view-rows'));
     check('заголовок списка меняется', String(rowsPage.body).includes('Смоук-список'));
+    check('настройка устаревания есть', typeof settingsBefore.staleMinutes === 'number');
+    await fetch(`${BASE}/api/v1/admin/settings`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ staleMinutes: 45 }),
+    });
+    const staleAfter = await (await fetch(`${BASE}/api/v1/admin/settings`, { headers: { cookie: session } })).json();
+    check('устаревание меняется', staleAfter.staleMinutes === 45, String(staleAfter.staleMinutes));
+
     await fetch(`${BASE}/api/v1/admin/settings`, {
       method: 'PUT',
       headers: { cookie: session, 'content-type': 'application/json' },
@@ -452,6 +461,7 @@ async function main() {
         listView: settingsBefore.listView || 'cards',
         indexTitle: settingsBefore.indexTitle || '',
         indexLead: settingsBefore.indexLead || '',
+        staleMinutes: settingsBefore.staleMinutes ?? 30,
       }),
     });
 
