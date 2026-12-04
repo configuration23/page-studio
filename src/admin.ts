@@ -121,7 +121,7 @@ export function renderAdmin(): string {
   <select id="form-select" title="страница"></select>
   <button class="btn" id="new-page" title="создать страницу">+ Страница</button>
   <button class="btn" id="page-settings" title="настройки страницы">Настройки</button>
-  <button class="btn" id="integration-open" title="что нужно бэкенду для этой страницы">Мастер</button>
+  <button class="btn" id="integration-open" title="методы страницы: запросы, сниппеты, заготовки">Методы</button>
   <button class="btn" id="save">Сохранить</button>
   <button class="btn primary" id="publish">Опубликовать</button>
   <span id="draft-badge" class="draft-badge" hidden>черновик</span>
@@ -162,17 +162,24 @@ export function renderAdmin(): string {
 </div>
 <div class="modal" id="page-modal" hidden>
   <div class="modal-box wide">
-    <h3>Настройки</h3>
+    <h3>Настройки страницы</h3>
     <div class="modal-grid">
       <section>
         <h4>Страница</h4>
         <label>Заголовок<input id="page-title" autocomplete="off"></label>
         <label>Подпись<input id="page-lead" autocomplete="off"></label>
-        <label>Ширина, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
-        <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="авто"></label>
+        <p class="modal-hint">Заголовок виден в списке и в шапке страницы; подпись — под ним в списке.</p>
+        <label>Ширина канваса, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
+        <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="по содержимому"></label>
+        <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная: элемент ниже границы подсвечивается на канвасе.</p>
+      </section>
+      <section>
+        <h4>Доступ</h4>
         <label class="check-row"><input type="checkbox" id="page-hidden"> скрыть из списка страниц</label>
-        <label>Доступ по группам<input id="page-access" autocomplete="off" placeholder="через запятую; пусто — для всех"></label>
-        <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная; элемент ниже границы подсвечивается на канвасе. Скрытую страницу видит только админ. «Доступ» — имена групп: страницу увидят только их участники; пусто — для всех.</p>
+        <p class="modal-hint">Скрытую страницу видит только администратор: в списке её нет, по прямой ссылке остальным — 404.</p>
+        <label>Группы<input id="page-access" autocomplete="off" placeholder="через запятую; пусто — для всех"></label>
+        <p class="modal-hint" id="page-access-hint">Сейчас: для всех.</p>
+        <p class="modal-hint">Страницу увидят участники любой из перечисленных групп. Группы назначаются на экране «Пользователи».</p>
       </section>
       <section>
         <h4>Редактор</h4>
@@ -229,8 +236,8 @@ export function renderAdmin(): string {
 </div>
 <div class="modal" id="integration-modal" hidden>
   <div class="modal-box wide">
-    <h3>Мастер подключения</h3>
-    <p class="modal-hint">Всё, что нужно бэкенду для этой страницы: адреса уже подставлены, токен — по кнопке. Готовые запросы вставляются в n8n через «Import from cURL».</p>
+    <h3>Методы страницы</h3>
+    <p class="modal-hint">Всё, что нужно бэкенду для этой страницы: адреса уже подставлены, токен — по кнопке. Запросы вставляются в n8n через «Import from cURL».</p>
     <div class="int-tools">
       <button class="btn" id="int-token">подставить токен</button>
       <button class="btn" id="int-http">скачать .http</button>

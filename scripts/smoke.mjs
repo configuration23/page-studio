@@ -301,7 +301,7 @@ async function main() {
     });
     const integration = await integrationRes.json();
     check(
-      'мастер: сниппеты и заготовки на месте',
+      'методы: сниппеты и заготовки на месте',
       integrationRes.ok &&
         Array.isArray(integration.snippets) &&
         integration.snippets.length > 0 &&
@@ -309,13 +309,13 @@ async function main() {
         String(integration.node).includes('express'),
     );
     check(
-      'мастер: адреса с шаблоном, токен не утекает',
+      'методы: адреса с шаблоном, токен не утекает',
       String(integration.snippets?.[0]?.body ?? '').includes('<сид>') &&
         JSON.stringify(integration).includes('<токен>') &&
         !JSON.stringify(integration).includes(TOKEN),
     );
     check(
-      'мастер: в запросах есть статус этой страницы',
+      'методы: в запросах есть статус этой страницы',
       integration.snippets.some((item) => item.body.includes(`values/status`)),
     );
 

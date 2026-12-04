@@ -556,7 +556,7 @@ app.get('/p/:slug', async (req, reply) => {
       renderPage(form, values, galleriesOf(form), {
         footer,
         nav,
-        badge: isDraft ? 'черновик' : accessNote(form),
+        badge: isDraft ? 'черновик' : '',
         ui: effectiveUi(form),
         comboOptions: comboOptionsOf(form),
       }),

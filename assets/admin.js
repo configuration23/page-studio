@@ -994,6 +994,17 @@
 
   var pageModal = $('#page-modal');
 
+  function accessHintText() {
+    var groups = $('#page-access').value.split(',').map(function (item) {
+      return item.trim();
+    }).filter(Boolean);
+    return groups.length ? 'Сейчас: группы ' + groups.join(', ') + '.' : 'Сейчас: для всех.';
+  }
+
+  $('#page-access').addEventListener('input', function () {
+    $('#page-access-hint').textContent = accessHintText();
+  });
+
   $('#page-settings').addEventListener('click', function () {
     if (!state.form) return;
     $('#page-title').value = state.form.title || '';
@@ -1002,6 +1013,7 @@
     $('#page-height').value = state.form.canvas.height || '';
     $('#page-hidden').checked = Boolean(state.form.hidden);
     $('#page-access').value = (state.form.access || []).join(', ');
+    $('#page-access-hint').textContent = accessHintText();
     pageModal.hidden = false;
     $('#page-title').focus();
   });
@@ -1056,7 +1068,7 @@
     setStatus('настройки страницы изменены — нажмите «Сохранить»');
   });
 
-  // --- мастер подключения ------------------------------------------------------
+  // --- методы страницы ----------------------------------------------------------
 
   var integrationModal = $('#integration-modal');
   var integrationData = null;
@@ -1097,17 +1109,19 @@
     parts.push(
       '<div class="int-section"><h4>Запросы</h4>' +
         data.snippets
-          .map(function (snippet) {
+          .map(function (snippet, index) {
             return (
-              '<div class="int-snippet"><div class="head"><b>' +
+              '<details class="int-snippet"' +
+              (index === 0 ? ' open' : '') +
+              '><summary><b>' +
               escapeHtml(snippet.title) +
               '</b><button class="btn" data-copy="' +
               escapeHtml(snippet.id) +
-              '">копировать</button></div><pre data-body="' +
+              '">копировать</button></summary><pre data-body="' +
               escapeHtml(snippet.id) +
               '">' +
               escapeHtml(snippet.body) +
-              '</pre></div>'
+              '</pre></details>'
             );
           })
           .join('') +
@@ -1115,14 +1129,14 @@
     );
 
     parts.push(
-      '<div class="int-section"><h4>Заготовка: Python (FastAPI)</h4><div class="int-snippet"><div class="head"><b>app.py</b><button class="btn" data-copy="python">копировать</button></div><pre data-body="python">' +
+      '<div class="int-section"><h4>Заготовка: Python (FastAPI)</h4><details class="int-snippet"><summary><b>app.py</b><button class="btn" data-copy="python">копировать</button></summary><pre data-body="python">' +
         escapeHtml(data.python) +
-        '</pre></div></div>'
+        '</pre></details></div>'
     );
     parts.push(
-      '<div class="int-section"><h4>Заготовка: Node (Express)</h4><div class="int-snippet"><div class="head"><b>server.mjs</b><button class="btn" data-copy="node">копировать</button></div><pre data-body="node">' +
+      '<div class="int-section"><h4>Заготовка: Node (Express)</h4><details class="int-snippet"><summary><b>server.mjs</b><button class="btn" data-copy="node">копировать</button></summary><pre data-body="node">' +
         escapeHtml(data.node) +
-        '</pre></div></div>'
+        '</pre></details></div>'
     );
 
     $('#int-body').innerHTML = parts.join('');
@@ -1314,9 +1328,27 @@
   $('#int-body').addEventListener('click', function (event) {
     var button = event.target.closest('button[data-copy]');
     if (!button) return;
+    // кнопка живёт внутри спойлера: не даём клику заодно свернуть/развернуть его
+    event.preventDefault();
+    event.stopPropagation();
     var node = document.querySelector('#int-body pre[data-body="' + button.dataset.copy + '"]');
     if (!node) return;
     copyText(node.textContent, button.dataset.copy);
+  });
+
+  // любое окно закрывается по Esc и по клику на фон, даже если кнопки уехали за экран
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var open = document.querySelector('.modal:not([hidden])');
+    if (!open) return;
+    open.hidden = true;
+    event.preventDefault();
+  });
+
+  document.addEventListener('click', function (event) {
+    if (event.target && event.target.classList && event.target.classList.contains('modal')) {
+      event.target.hidden = true;
+    }
   });
 
   loadSnapSettings();

@@ -351,7 +351,6 @@ export function renderIndex(
       <h2>${escapeHtml(item.title)}</h2>
       ${item.lead ? `<p>${escapeHtml(item.lead)}</p>` : ''}
       <div class="meta">${item.elements} элемент(ов)</div>
-      ${item.accessNote ? `<div class="access-note">${escapeHtml(item.accessNote)}${item.hidden ? ' · скрыта' : ''}</div>` : ''}
       ${stateBadge(item.health ?? item.state)}
     </a>`,
     )
