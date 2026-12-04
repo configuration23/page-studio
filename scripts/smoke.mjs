@@ -154,6 +154,10 @@ async function main() {
       'на странице есть возврат к списку',
       pageHtml.includes('href="/pages"') && pageHtml.includes('К списку страниц'),
     );
+    check(
+      'текст умеет обновляться без перезагрузки',
+      pageHtml.includes('PSMarkup') && pageHtml.includes('data-format='),
+    );
 
     // оформление текста: маркдаун и выравнивание (до того, как бэкенд перезапишет текст)
     check('маркдаун превращается в разметку', pageHtml.includes('<strong>текст</strong>'));

@@ -109,6 +109,17 @@
     } else if (kind === 'check') {
       var box = node.querySelector('input[type="checkbox"]');
       if (box) box.checked = !!value;
+    } else if (kind === 'label') {
+      var txt = node.querySelector('.txt');
+      if (!txt) return;
+      var text = value == null ? txt.getAttribute('data-text') || '' : String(value);
+      var format = txt.getAttribute('data-format');
+      txt.innerHTML =
+        format === 'markdown' && window.PSMarkup
+          ? window.PSMarkup.render(text)
+          : window.PSMarkup
+            ? window.PSMarkup.escape(text)
+            : text;
     } else if (kind === 'status') {
       setStatus(node, value);
     } else if (kind === 'image') {

@@ -12,6 +12,7 @@ function asset(name: string): string {
 }
 
 const CSS = asset('style.css');
+const MARKUP = asset('markup.js');
 const CLIENT = asset('client.js');
 
 export function escapeHtml(value: unknown): string {
@@ -122,7 +123,9 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
         value !== undefined && value !== null ? String(value) : (p.text ?? el.label ?? '');
       const align = p.align ?? 'left';
       const body = p.format === 'markdown' ? markupToHtml(shown) : escapeHtml(shown);
-      return `<div class="txt" style="text-align:${align}">${body}</div>`;
+      const plain = p.text ?? el.label ?? '';
+      // формат и исходный текст нужны клиенту: он обновляет блок по SSE, не перезагружая страницу
+      return `<div class="txt" data-text="${escapeHtml(plain)}" data-format="${escapeHtml(p.format ?? '')}" style="text-align:${align}">${body}</div>`;
     }
     case 'edit': {
       const max = p.max ? ` maxlength="${p.max}"` : '';
@@ -296,6 +299,9 @@ ${CSS}
   </div>
   ${footer ? `<div class="foot">${escapeHtml(footer)}</div>` : ''}
 </div>
+<script>
+${MARKUP}
+</script>
 <script>
 ${CLIENT}
 </script>
