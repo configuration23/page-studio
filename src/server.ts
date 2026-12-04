@@ -1,4 +1,4 @@
-﻿import { createReadStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { parse as parseQuery } from 'node:querystring';
