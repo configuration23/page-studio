@@ -66,7 +66,7 @@ async function main() {
   const adminClosed = await fetch(`${BASE}/admin`, { redirect: 'manual' });
   check(
     'админка без входа уводит на форму',
-    adminClosed.status === 303 && String(adminClosed.headers.get('location') || '').startsWith('/admin/login'),
+    adminClosed.status === 303 && String(adminClosed.headers.get('location') || '').startsWith('/login'),
     `код ${adminClosed.status}`,
   );
 
@@ -507,6 +507,89 @@ async function main() {
 
     const log = await api('/api/v1/log', { headers: auth });
     check('журнал пишет вызовы', Array.isArray(log.body.entries) && log.body.entries.length > 0);
+    // --- пользователи, вход и доступ -------------------------------------------
+    const memberName = `smoke-${randomBytes(3).toString('hex')}`;
+    const outsiderName = `smoke-${randomBytes(3).toString('hex')}`;
+    const createdUser = await fetch(`${BASE}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ login: memberName, password: 'smoke-pass-1', role: 'user', groups: ['смоук'] }),
+    });
+    check('админ создаёт пользователя', createdUser.status === 201, `код ${createdUser.status}`);
+    await fetch(`${BASE}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ login: outsiderName, password: 'smoke-pass-2', role: 'user' }),
+    });
+
+    const usersList = await (await fetch(`${BASE}/api/v1/admin/users`, { headers: { cookie: session } })).json();
+    check(
+      'пользователь в списке без хеша пароля',
+      (usersList.users ?? []).some((user) => user.login === memberName && !('passwordHash' in user)),
+    );
+
+    async function loginAs(login, password) {
+      const res = await fetch(`${BASE}/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `user=${encodeURIComponent(login)}&password=${encodeURIComponent(password)}&next=%2Fadmin`,
+        redirect: 'manual',
+      });
+      return { status: res.status, cookie: String(res.headers.get('set-cookie') || '').split(';')[0] };
+    }
+
+    const member = await loginAs(memberName, 'smoke-pass-1');
+    check('локальный пользователь входит', member.status === 303 && member.cookie.includes('ps_admin='), `код ${member.status}`);
+    const outsider = await loginAs(outsiderName, 'smoke-pass-2');
+    check('второй пользователь входит', outsider.status === 303);
+
+    const restrictedForm = JSON.parse(JSON.stringify(TEST_FORM));
+    restrictedForm.access = ['смоук'];
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ form: restrictedForm }),
+    });
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}/publish`, { method: 'POST', headers: { cookie: session } });
+
+    const anonRestricted = await fetch(`${BASE}/p/${PAGE}`, { redirect: 'manual' });
+    check('ограниченная страница закрыта без входа', anonRestricted.status === 403, `код ${anonRestricted.status}`);
+    const memberPage = await fetch(`${BASE}/p/${PAGE}`, { headers: { cookie: member.cookie }, redirect: 'manual' });
+    check('участник группы видит страницу', memberPage.status === 200, `код ${memberPage.status}`);
+    const outsiderPage = await fetch(`${BASE}/p/${PAGE}`, { headers: { cookie: outsider.cookie }, redirect: 'manual' });
+    check('без группы страница закрыта', outsiderPage.status === 403, `код ${outsiderPage.status}`);
+    const outsiderAdmin = await fetch(`${BASE}/admin`, { headers: { cookie: outsider.cookie }, redirect: 'manual' });
+    check('обычный пользователь не попадает в конструктор', outsiderAdmin.status === 403, `код ${outsiderAdmin.status}`);
+
+    restrictedForm.hidden = true;
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ form: restrictedForm }),
+    });
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}/publish`, { method: 'POST', headers: { cookie: session } });
+    const hiddenAnon = await fetch(`${BASE}/p/${PAGE}`, { redirect: 'manual' });
+    check('скрытая страница не подтверждается чужим', hiddenAnon.status === 404, `код ${hiddenAnon.status}`);
+    const hiddenAdmin = await fetch(`${BASE}/p/${PAGE}`, { headers: { cookie: session }, redirect: 'manual' });
+    check('админ видит скрытую страницу', hiddenAdmin.status === 200, `код ${hiddenAdmin.status}`);
+
+    await fetch(`${BASE}/api/v1/admin/users/${memberName}`, { method: 'DELETE', headers: { cookie: session } });
+    await fetch(`${BASE}/api/v1/admin/users/${outsiderName}`, { method: 'DELETE', headers: { cookie: session } });
+
+    // задержка входа: после серии неудач — 429
+    const badLogin = `bad-${randomBytes(3).toString('hex')}`;
+    let lastStatus = 0;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const res = await fetch(`${BASE}/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `user=${badLogin}&password=wrong`,
+        redirect: 'manual',
+      });
+      lastStatus = res.status;
+    }
+    check('после серии неудач вход ждёт', lastStatus === 429, `код ${lastStatus}`);
+
   } finally {
     // за собой убираем всегда, даже если проверка упала
     const removed = await fetch(`${BASE}/api/v1/admin/forms/${PAGE}?confirm=${PAGE}`, {

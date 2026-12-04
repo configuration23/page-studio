@@ -1000,12 +1000,8 @@
     $('#page-lead').value = state.form.lead || '';
     $('#page-width').value = state.form.canvas.width;
     $('#page-height').value = state.form.canvas.height || '';
-    $('#page-default').checked = state.defaultPage === state.slug;
     $('#page-hidden').checked = Boolean(state.form.hidden);
-    $('#page-list-view').value = state.listView || 'cards';
-    $('#index-title').value = state.indexTitle;
-    $('#index-lead').value = state.indexLead;
-    $('#stale-minutes').value = state.staleMinutes;
+    $('#page-access').value = (state.form.access || []).join(', ');
     pageModal.hidden = false;
     $('#page-title').focus();
   });
@@ -1026,13 +1022,10 @@
       setStatus('заголовок не может быть пустым', 'err');
       return;
     }
-    var before = JSON.stringify({
-      title: state.form.title,
-      lead: state.form.lead || '',
-      width: state.form.canvas.width,
-      height: state.form.canvas.height || null,
-      hidden: Boolean(state.form.hidden)
-    });
+    var access = $('#page-access').value.split(',').map(function (item) {
+      return item.trim();
+    }).filter(Boolean).slice(0, 20);
+
     snapshot();
     state.form.title = title;
     var lead = $('#page-lead').value.trim();
@@ -1048,6 +1041,7 @@
     else delete state.form.canvas.height;
 
     state.form.hidden = $('#page-hidden').checked;
+    state.form.access = access;
 
     // после смены ширины элементы не должны вылезать за канвас
     state.form.elements.forEach(function (el) {
@@ -1055,99 +1049,11 @@
       if (el.x + el.w > state.form.canvas.width) el.x = Math.max(0, state.form.canvas.width - el.w);
     });
 
-    var wantDefault = $('#page-default').checked;
-    if (wantDefault && state.defaultPage !== state.slug) {
-      api('/api/v1/admin/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ defaultPage: state.slug })
-      })
-        .then(function () {
-          state.defaultPage = state.slug;
-        })
-        .catch(function (err) {
-          setStatus('не удалось сделать страницей по умолчанию: ' + err.message, 'err');
-        });
-    } else if (!wantDefault && state.defaultPage === state.slug) {
-      api('/api/v1/admin/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ defaultPage: '' })
-      })
-        .then(function () {
-          state.defaultPage = '';
-        })
-        .catch(function (err) {
-          setStatus('не удалось снять страницу по умолчанию: ' + err.message, 'err');
-        });
-    }
-
-    var view = $('#page-list-view').value;
-    if (view !== state.listView) {
-      api('/api/v1/admin/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ listView: view })
-      })
-        .then(function () {
-          state.listView = view;
-        })
-        .catch(function (err) {
-          setStatus('не удалось сменить вид списка: ' + err.message, 'err');
-        });
-    }
-
-    var indexTitle = $('#index-title').value.trim();
-    var indexLead = $('#index-lead').value.trim();
-    if (indexTitle !== state.indexTitle || indexLead !== state.indexLead) {
-      api('/api/v1/admin/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ indexTitle: indexTitle, indexLead: indexLead })
-      })
-        .then(function () {
-          state.indexTitle = indexTitle;
-          state.indexLead = indexLead;
-          setStatus('заголовок списка обновлён', 'ok');
-        })
-        .catch(function (err) {
-          setStatus('не удалось сохранить заголовок списка: ' + err.message, 'err');
-        });
-    }
-
-    var staleMinutes = parseInt($('#stale-minutes').value, 10);
-    if (staleMinutes >= 1 && staleMinutes <= 1440 && staleMinutes !== state.staleMinutes) {
-      api('/api/v1/admin/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ staleMinutes: staleMinutes })
-      })
-        .then(function () {
-          state.staleMinutes = staleMinutes;
-          setStatus('устаревание: ' + staleMinutes + ' мин', 'ok');
-        })
-        .catch(function (err) {
-          setStatus('не удалось сохранить устаревание: ' + err.message, 'err');
-        });
-    }
-
+    markDirty();
     pageModal.hidden = true;
-    renderAll();
-    syncOption();
-
-    var after = JSON.stringify({
-      title: state.form.title,
-      lead: state.form.lead || '',
-      width: state.form.canvas.width,
-      height: state.form.canvas.height || null,
-      hidden: Boolean(state.form.hidden)
-    });
-    if (before !== after) {
-      markDirty();
-      setStatus('настройки страницы изменены — нажмите «Сохранить»');
-    } else {
-      setStatus('настройки страницы без изменений');
-    }
+    renderCanvas();
+    renderInspector();
+    setStatus('настройки страницы изменены — нажмите «Сохранить»');
   });
 
   // --- мастер подключения ------------------------------------------------------

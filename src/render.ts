@@ -335,6 +335,8 @@ export function renderIndex(
     elements: number;
     state?: { state: string; text?: string; ts?: string };
     health?: { state: string; text?: string; ts?: string };
+    accessNote?: string;
+    hidden?: boolean;
   }>,
   view: 'cards' | 'rows' | 'compact' = 'cards',
   heading: { title?: string; lead?: string } = {},
@@ -349,6 +351,7 @@ export function renderIndex(
       <h2>${escapeHtml(item.title)}</h2>
       ${item.lead ? `<p>${escapeHtml(item.lead)}</p>` : ''}
       <div class="meta">${item.elements} элемент(ов)</div>
+      ${item.accessNote ? `<div class="access-note">${escapeHtml(item.accessNote)}${item.hidden ? ' · скрыта' : ''}</div>` : ''}
       ${stateBadge(item.health ?? item.state)}
     </a>`,
     )
@@ -393,6 +396,7 @@ ${CSS}
 .card-state.state-fail i { background: #f85149; }
 .card-state.state-stale i { background: #d29922; }
 .card-state.state-off i { background: #6b7787; }
+.access-note { margin-top: 6px; font-size: 11px; color: #7d8794; }
 .index .admin { margin-top: 28px; font-size: 13px; }
 .index .admin a { color: var(--muted); }
 

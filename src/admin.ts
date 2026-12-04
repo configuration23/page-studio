@@ -1,16 +1,19 @@
 import { helpSummaries } from './help.js';
 
-export function renderLogin(options: { next?: string; error?: string; disabled?: boolean } = {}): string {
+export function renderLogin(options: { next?: string; error?: string; disabled?: boolean; notice?: string } = {}): string {
   const error = options.error
     ? `<div class="err">${escapeLogin(options.error)}</div>`
     : '';
+  const notice = options.notice
+    ? `<div class="note">${escapeLogin(options.notice)}</div>`
+    : '';
   const body = options.disabled
-    ? `<div class="err">Админка выключена: не задан ADMIN_PASSWORD.</div>`
-    : `<form method="post" action="/admin/login">
+    ? `<div class="err">Вход выключен: не задан ADMIN_PASSWORD и нет ни одного администратора.</div>`
+    : `<form method="post" action="/login">
       <input type="hidden" name="next" value="${escapeLogin(options.next ?? '/admin')}">
       <label>Логин<input name="user" autocomplete="username" autofocus></label>
       <label>Пароль<input name="password" type="password" autocomplete="current-password"></label>
-      ${error}
+      ${error}${notice}
       <button type="submit">Войти</button>
     </form>`;
 
@@ -50,12 +53,16 @@ export function renderLogin(options: { next?: string; error?: string; disabled?:
     margin: 0 0 12px; padding: 8px 10px; border-radius: 8px;
     background: #2a1717; border: 1px solid #6b2a2a; color: #ff8b84; font-size: 13px;
   }
+  .note {
+    margin: 0 0 12px; padding: 8px 10px; border-radius: 8px;
+    background: #16202b; border: 1px solid #243447; color: #9fb2c8; font-size: 13px;
+  }
 </style>
 </head>
 <body>
   <div class="card">
     <h1>page-studio</h1>
-    <p class="sub">Вход в админку</p>
+    <p class="sub">Вход</p>
     ${body}
   </div>
 </body>
@@ -68,6 +75,34 @@ function escapeLogin(value: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** 403 для вошедшего, но без прав: объясняем, а не прячем. */
+export function renderForbidden(): string {
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>page-studio · нет доступа</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%234f8cff'/></svg>">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0e13; color: #e6edf3;
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  .card { width: 380px; background: #121722; border: 1px solid #232c3b; border-radius: 14px; padding: 24px; }
+  h1 { margin: 0 0 8px; font-size: 20px; }
+  p { margin: 0 0 16px; color: #8b949e; font-size: 14px; }
+  a { color: #4f8cff; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Нет доступа</h1>
+    <p>Эта часть портала доступна только администраторам. Попросите администратора выдать права.</p>
+    <p><a href="/pages">К списку страниц</a> · <a href="/logout">Выйти</a></p>
+  </div>
+</body>
+</html>`;
 }
 
 export function renderAdmin(): string {
@@ -94,8 +129,10 @@ export function renderAdmin(): string {
   <a class="btn" id="preview" target="_blank" rel="noopener">Предпросмотр</a>
   <a class="btn" id="open" target="_blank" rel="noopener">Открыть</a>
   <span class="spacer"></span>
+  <a class="toplink" href="/admin/users">Пользователи</a>
   <button class="toplink" id="targets-open">Цели</button>
   <button class="toplink" id="tokens-open">Токены</button>
+  <a class="toplink" href="/admin/settings">Настройки портала</a>
   <a class="toplink" href="/admin/help" target="_blank" rel="noopener">Справка</a>
   <span id="status"></span>
   <a class="btn" href="/admin/logout" title="выйти из админки">Выйти</a>
@@ -128,28 +165,14 @@ export function renderAdmin(): string {
     <h3>Настройки</h3>
     <div class="modal-grid">
       <section>
-        <h4>Портал</h4>
-        <label>Заголовок списка<input id="index-title" autocomplete="off" placeholder="Страницы"></label>
-        <label>Подпись списка<input id="index-lead" autocomplete="off" placeholder="короткое описание портала"></label>
-        <label>Устаревает через, мин<input id="stale-minutes" type="number" min="1" max="1440" step="1" placeholder="30"></label>
-        <label>Список страниц
-          <select id="page-list-view">
-            <option value="cards">плитка</option>
-            <option value="rows">строки</option>
-            <option value="compact">компактный список</option>
-          </select>
-        </label>
-        <label class="check-row"><input type="checkbox" id="page-default"> открывать при входе на портал</label>
-        <p class="modal-hint">Заголовок и вид — для адреса <code>/pages</code>. «Устаревает через» — сколько минут «на связи» считается правдой без новых событий. Галочка выше делает эту страницу входной: корень портала ведёт на неё.</p>
-      </section>
-      <section>
         <h4>Страница</h4>
         <label>Заголовок<input id="page-title" autocomplete="off"></label>
         <label>Подпись<input id="page-lead" autocomplete="off"></label>
         <label>Ширина, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
         <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="авто"></label>
         <label class="check-row"><input type="checkbox" id="page-hidden"> скрыть из списка страниц</label>
-        <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная; элемент ниже границы подсвечивается на канвасе. Скрытая страница остаётся доступной по прямой ссылке.</p>
+        <label>Доступ по группам<input id="page-access" autocomplete="off" placeholder="через запятую; пусто — для всех"></label>
+        <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная; элемент ниже границы подсвечивается на канвасе. Скрытую страницу видит только админ. «Доступ» — имена групп: страницу увидят только их участники; пусто — для всех.</p>
       </section>
       <section>
         <h4>Редактор</h4>

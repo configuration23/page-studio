@@ -15,6 +15,26 @@ export type Settings = {
   indexLead?: string;
   /** Через сколько минут без событий статус страницы считается неподтверждённым. */
   staleMinutes?: number;
+  /** Аварийный вход из .env: выключается в настройках, по умолчанию включён. */
+  envAdmin?: boolean;
+  /** Задержка после неудачных попыток входа. */
+  backoff?: {
+    after: number;
+    baseMs: number;
+    factor: number;
+    maxMs: number;
+  };
+  /** Настройки каталога: заполняются мастером и экраном настроек, этап LDAP. */
+  ldap?: {
+    enabled?: boolean;
+    url?: string;
+    baseDn?: string;
+    bindDn?: string;
+    bindPassword?: string;
+    userFilter?: string;
+    caFile?: string;
+    adminGroup?: string;
+  };
 };
 
 /** Настройки портала, которые не относятся к отдельной странице. */
@@ -73,6 +93,21 @@ export class SettingsStore {
 
   setStaleMinutes(minutes: number): void {
     this.data.staleMinutes = minutes;
+    this.save();
+  }
+
+  setEnvAdmin(enabled: boolean): void {
+    this.data.envAdmin = enabled;
+    this.save();
+  }
+
+  setBackoff(value: { after: number; baseMs: number; factor: number; maxMs: number }): void {
+    this.data.backoff = value;
+    this.save();
+  }
+
+  setLdap(value: NonNullable<Settings['ldap']>): void {
+    this.data.ldap = value;
     this.save();
   }
 }

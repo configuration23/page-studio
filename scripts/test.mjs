@@ -7,3 +7,5 @@ import '../test/forms.test.mjs';
 import '../test/combo.test.mjs';
 import '../test/health.test.mjs';
 import '../test/markup.test.mjs';
+import '../test/users.test.mjs';
+import '../test/access.test.mjs';

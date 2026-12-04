@@ -19,14 +19,14 @@ import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
 import { CallLog } from './log.js';
 import { renderIndex, renderNotFound, renderPage } from './render.js';
-import { renderAdmin, renderLogin } from './admin.js';
-import {
-  checkCredentials,
-  createSessionToken,
-  newSessionId,
-  sessionIdFromToken,
-  verifySessionToken,
-} from './auth.js';
+import { renderAdmin, renderForbidden, renderLogin } from './admin.js';
+import { renderUsersPage } from './userspage.js';
+import { renderSettingsPage } from './settingspage.js';
+import { checkCredentials, createSessionToken, sessionIdFromToken, verifySessionToken } from './auth.js';
+import { SESSION_TTL_SECONDS } from './auth.js';
+import { UserStore, normalizeLogin, type User } from './users.js';
+import { SessionStore } from './sessions.js';
+import { LoginBackoff, DEFAULT_BACKOFF } from './backoff.js';
 import { TokenStore } from './tokens.js';
 import { EVENTS_OF, VALUE_KINDS, elementById, formSchema, methodsOf, resolveElement, type Element, type Form } from './model.js';
 
@@ -81,16 +81,18 @@ function healthOf(form: Form) {
   });
 }
 
-function indexItems(): Array<{
+function indexItems(user: User | null): Array<{
   slug: string;
   title: string;
   lead?: string;
   elements: number;
   state: { state: string; text?: string; ts?: string };
   health: { state: string; text: string; ts?: string };
+  accessNote: string;
+  hidden: boolean;
 }> {
   return [...forms.values()]
-    .filter((form) => !form.hidden)
+    .filter((form) => canView(user, form))
     .map((form) => ({
       slug: form.slug,
       title: form.title,
@@ -98,6 +100,8 @@ function indexItems(): Array<{
       elements: form.elements.length,
       state: pageStates.get(form.slug),
       health: healthOf(form),
+      accessNote: accessNote(form),
+      hidden: form.hidden,
     }));
 }
 const state = new StateStore(config.dataDir);
@@ -225,7 +229,11 @@ const adminSecret =
   createHash('sha256').update(`page-studio:${config.adminPassword}`).digest('hex');
 
 /** Растёт при выходе: все выданные сессии перестают работать. */
-const activeSessions = new Set<string>();
+const sessions = new SessionStore(config.dataDir);
+/** Пользователи портала: локальные; позже добавятся из каталога. */
+const users = new UserStore(config.dataDir);
+/** Задержка входа: настройки читаются на каждой попытке. */
+const backoff = new LoginBackoff(() => settings.get().backoff ?? DEFAULT_BACKOFF);
 
 /** Токены для API: создаются и отзываются в админке. */
 const tokens = new TokenStore(config.dataDir);
@@ -236,18 +244,46 @@ function bearerToken(req: FastifyRequest): string | null {
   return header.slice(7).trim();
 }
 
-/** Сессия из формы входа. */
-function adminSession(req: FastifyRequest): boolean {
-  return verifySessionToken(adminSecret, cookie(req, ADMIN_COOKIE), (sid) => activeSessions.has(sid));
+/** Логин аварийного входа из .env; он же — «суперпользователь» на случай блокировки. */
+const ENV_LOGIN = normalizeLogin(config.adminUser) || 'admin';
+
+function envAdminEnabled(): boolean {
+  return Boolean(config.adminPassword) && settings.get().envAdmin !== false;
+}
+
+/** Есть ли кем войти: аварийный вход из .env или хотя бы один локальный админ. */
+function adminsAvailable(): boolean {
+  return envAdminEnabled() || users.countAdmins() > 0;
+}
+
+/** Текущий пользователь из куки: локальный, из каталога или аварийный. */
+function currentUser(req: FastifyRequest): User | null {
+  const token = cookie(req, ADMIN_COOKIE);
+  const sessionId = sessionIdFromToken(token);
+  if (!sessionId) return null;
+  if (!verifySessionToken(adminSecret, token, (sid) => sessions.get(sid) !== null)) return null;
+  const session = sessions.get(sessionId);
+  if (!session) return null;
+
+  if (session.login === ENV_LOGIN) {
+    if (!envAdminEnabled()) return null;
+    return { login: ENV_LOGIN, name: 'аварийный вход', source: 'env', role: 'admin', groups: [] };
+  }
+  const user = users.get(session.login);
+  if (!user || user.disabled) return null;
+  return user;
+}
+
+function isAdminUser(user: User | null): boolean {
+  return Boolean(user && user.role === 'admin');
 }
 
 /**
- * Админ для API: сессия из формы или API-токен.
+ * Админ для API: сессия пользователя-админа или API-токен.
  * HTTP Basic не используется: браузер кеширует его и не даёт выйти из админки.
  */
 function isAdmin(req: FastifyRequest): boolean {
-  if (!config.adminPassword) return false;
-  if (adminSession(req)) return true;
+  if (isAdminUser(currentUser(req))) return true;
   const token = bearerToken(req);
   return token ? tokens.verify(token) !== null : false;
 }
@@ -257,17 +293,22 @@ function isAdmin(req: FastifyRequest): boolean {
  * иначе браузер с закешированным заголовком не показал бы форму входа.
  */
 function requireAdminPage(req: FastifyRequest, reply: FastifyReply): boolean {
-  if (adminSession(req)) return true;
+  const user = currentUser(req);
+  if (isAdminUser(user)) return true;
+  if (user) {
+    reply.code(403).type('text/html; charset=utf-8').send(renderForbidden());
+    return false;
+  }
   // возвращаемся ровно туда, куда шли, вместе с параметрами (?page=…)
   const next = encodeURIComponent(req.url || '/admin');
-  reply.redirect(`/admin/login?next=${next}`, 303);
+  reply.redirect(`/login?next=${next}`, 303);
   return false;
 }
 
 /** API админки: 401 без заголовка WWW-Authenticate, чтобы браузер не звал диалог. */
 function requireAdminApi(req: FastifyRequest, reply: FastifyReply): void {
-  if (!config.adminPassword) {
-    throw new HttpError(503, 'админка выключена: задайте ADMIN_USER и ADMIN_PASSWORD');
+  if (!adminsAvailable()) {
+    throw new HttpError(503, 'вход выключен: нет ни одного администратора');
   }
   if (!isAdmin(req)) throw new HttpError(401, 'нужен вход в админку');
 }
@@ -370,28 +411,38 @@ app.setErrorHandler((rawError: unknown, _req, reply) => {
   reply.code(500).send({ error: error.message });
 });
 
-app.get('/', async (_req, reply) => {
+app.get('/', async (req, reply) => {
+  const user = currentUser(req);
   const { defaultPage } = settings.get();
-  if (defaultPage && forms.has(defaultPage)) return reply.redirect(`/p/${defaultPage}`, 302);
-  return reply.type('text/html; charset=utf-8').send(renderIndex(indexItems(), settings.get().listView ?? 'cards', indexHeading()));
+  const form = defaultPage ? forms.get(defaultPage) : null;
+  if (form && canView(user, form)) return reply.redirect(`/p/${defaultPage}`, 302);
+  return reply
+    .type('text/html; charset=utf-8')
+    .send(renderIndex(indexItems(user), settings.get().listView ?? 'cards', indexHeading()));
 });
 
 /** Список страниц — отдельный адрес, чтобы он не пропадал при странице по умолчанию. */
-app.get('/pages', async (_req, reply) =>
-  reply.type('text/html; charset=utf-8').send(renderIndex(indexItems(), settings.get().listView ?? 'cards', indexHeading())),
-);
+app.get('/pages', async (req, reply) => {
+  const user = currentUser(req);
+  return reply
+    .type('text/html; charset=utf-8')
+    .send(renderIndex(indexItems(user), settings.get().listView ?? 'cards', indexHeading()));
+});
 
 /** Список для обновления статусов на клиенте. */
-app.get('/api/v1/pages', async () => ({
-  pages: [...forms.values()]
-    .filter((form) => !form.hidden)
-    .map((form) => ({
-      slug: form.slug,
-      title: form.title,
-      state: pageStates.get(form.slug),
-      health: healthOf(form),
-    })),
-}));
+app.get('/api/v1/pages', async (req) => {
+  const user = currentUser(req);
+  return {
+    pages: [...forms.values()]
+      .filter((form) => canView(user, form))
+      .map((form) => ({
+        slug: form.slug,
+        title: form.title,
+        state: pageStates.get(form.slug),
+        health: healthOf(form),
+      })),
+  };
+});
 
 app.get('/api/v1/forms/:slug/state', async (req) => {
   const form = getForm((req.params as { slug: string }).slug);
@@ -457,17 +508,42 @@ app.get('/health', async () => ({
   provider: 'external',
 }));
 
+/** Кто видит страницу: админ — всегда, скрытую — только он, остальным — по группам. */
+function canView(user: User | null, form: Form): boolean {
+  if (isAdminUser(user)) return true;
+  if (form.hidden) return false;
+  const access = form.access ?? [];
+  if (access.length === 0) return true;
+  if (!user) return false;
+  return access.some((group) => user.groups.includes(group));
+}
+
+/** Плашка на странице и в списке: для кого она. */
+function accessNote(form: Form): string {
+  const access = form.access ?? [];
+  if (access.length === 0) return 'Для всех';
+  return `Группы: ${access.join(', ')}`;
+}
+
 app.get('/p/:slug', async (req, reply) => {
   const slug = (req.params as { slug: string }).slug;
   const query = (req.query ?? {}) as Record<string, unknown>;
   // ?draft=1 — предпросмотр черновика: только для админа, страница ещё не опубликована.
   if (query.draft === '1' && !requireAdminPage(req, reply)) return reply;
-  const form = query.draft === '1' ? (drafts.get(slug) ?? getForm(slug)) : getForm(slug);
+  const isDraft = query.draft === '1';
+  const form = isDraft ? (drafts.get(slug) ?? getForm(slug)) : getForm(slug);
+  const user = currentUser(req);
+
+  if (!isDraft && !canView(user, form)) {
+    // скрытую страницу не подтверждаем даже фактом существования
+    if (form.hidden) return reply.code(404).type('text/html; charset=utf-8').send(renderNotFound());
+    return reply.code(403).type('text/html; charset=utf-8').send(renderForbidden());
+  }
+
   const sid = ensureSid(req, reply);
   const values = state.values(form, sid);
   const footer =
     query.debug === '1' ? `${form.elements.length} элементов · сессия ${sid}` : '';
-  const isDraft = query.draft === '1';
   const nav = [
     ...(isDraft
       ? [{ href: `/admin?page=${encodeURIComponent(form.slug)}`, label: '← В админку' }]
@@ -480,7 +556,7 @@ app.get('/p/:slug', async (req, reply) => {
       renderPage(form, values, galleriesOf(form), {
         footer,
         nav,
-        badge: isDraft ? 'черновик' : '',
+        badge: isDraft ? 'черновик' : accessNote(form),
         ui: effectiveUi(form),
         comboOptions: comboOptionsOf(form),
       }),
@@ -768,6 +844,8 @@ function compactForm(form: Form) {
     slug: form.slug,
     title: form.title,
     ...(form.lead ? { lead: form.lead } : {}),
+    ...(form.hidden ? { hidden: true } : {}),
+    ...(form.access && form.access.length > 0 ? { access: [...form.access] } : {}),
     canvas: {
       width: form.canvas.width,
       ...(form.canvas.height ? { height: form.canvas.height } : {}),
@@ -796,35 +874,48 @@ function compactForm(form: Form) {
   };
 }
 
-app.get('/admin/login', async (req, reply) => {
-  if (!config.adminPassword) {
-    return reply.code(503).type('text/html; charset=utf-8').send(renderLogin({ disabled: true }));
-  }
-  if (isAdmin(req)) return reply.redirect('/admin', 303);
-  const query = (req.query ?? {}) as { next?: string };
-  const next = typeof query.next === 'string' && query.next.startsWith('/') ? query.next : '/admin';
-  return reply.type('text/html; charset=utf-8').send(renderLogin({ next }));
-});
+function safeNext(value: unknown, fallback = '/admin'): string {
+  const raw = String(value ?? '');
+  return raw.startsWith('/') && !raw.startsWith('//') ? raw : fallback;
+}
 
-app.post('/admin/login', async (req, reply) => {
-  if (!config.adminPassword) {
+/** Вход общий для /login и старого /admin/login. */
+async function handleLogin(req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+  if (!adminsAvailable()) {
     return reply.code(503).type('text/html; charset=utf-8').send(renderLogin({ disabled: true }));
   }
+
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const user = String(body.user ?? '');
+  const login = normalizeLogin(body.user);
   const password = String(body.password ?? '');
-  const nextRaw = String(body.next ?? '/admin');
-  const next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/admin';
+  const next = safeNext(body.next);
+  const ip = req.ip || 'unknown';
+  const key = `${login}|${ip}`;
 
-  if (!checkCredentials(user, password, config.adminUser, config.adminPassword)) {
-    // небольшая задержка, чтобы перебор не был бесплатным
+  const wait = backoff.waitMs(key);
+  if (wait > 0) {
+    const seconds = Math.ceil(wait / 1000);
+    log.add({ kind: 'error', page: 'admin', name: 'admin.login', ok: false, note: `задержка входа: ${login}` });
+    return reply
+      .code(429)
+      .header('retry-after', String(seconds))
+      .type('text/html; charset=utf-8')
+      .send(renderLogin({ next, error: `Слишком много попыток. Подождите ${seconds} с.` }));
+  }
+
+  const local = users.checkPassword(login, password);
+  const viaEnv =
+    !local && envAdminEnabled() && checkCredentials(login, password, ENV_LOGIN, config.adminPassword);
+
+  if (!local && !viaEnv) {
+    backoff.fail(key);
     await new Promise((resolve) => setTimeout(resolve, 400));
     log.add({
       kind: 'error',
       page: 'admin',
       name: 'admin.login',
       ok: false,
-      note: `неудачный вход: ${user.slice(0, 40) || '(пусто)'}`,
+      note: `неудачный вход: ${login.slice(0, 40) || '(пусто)'}`,
     });
     return reply
       .code(401)
@@ -832,20 +923,63 @@ app.post('/admin/login', async (req, reply) => {
       .send(renderLogin({ next, error: 'Неверный логин или пароль' }));
   }
 
-  const sessionId = newSessionId();
-  activeSessions.add(sessionId);
-  setAdminCookie(reply, createSessionToken(adminSecret, sessionId));
-  log.add({ kind: 'value', page: 'admin', name: 'admin.login', ok: true });
-  return reply.redirect(next, 303);
+  backoff.reset(key);
+
+  const sessionLogin = local ? local.login : ENV_LOGIN;
+  const sessionId = sessions.create(sessionLogin, SESSION_TTL_SECONDS * 1000);
+  setAdminCookie(reply, createSessionToken(adminSecret, sessionId, SESSION_TTL_SECONDS));
+  if (local) users.touch(local.login);
+  log.add({
+    kind: 'value',
+    page: 'admin',
+    name: 'admin.login',
+    ok: true,
+    note: local ? local.login : 'аварийный вход',
+  });
+
+  const target = !local && !next.startsWith('/admin') ? '/admin' : local && local.role === 'user' ? '/pages' : next;
+  return reply.redirect(target, 303);
+}
+
+app.get('/login', async (req, reply) => {
+  const user = currentUser(req);
+  if (user) return reply.redirect(isAdminUser(user) ? '/admin' : '/pages', 303);
+  if (!adminsAvailable()) {
+    return reply.code(503).type('text/html; charset=utf-8').send(renderLogin({ disabled: true }));
+  }
+  const query = (req.query ?? {}) as { next?: string; notice?: string };
+  return reply
+    .type('text/html; charset=utf-8')
+    .send(
+      renderLogin({
+        next: safeNext(query.next),
+        notice: query.notice === 'out' ? 'Вы вышли.' : undefined,
+      }),
+    );
+});
+
+app.get('/admin/login', async (req, reply) => {
+  const query = (req.query ?? {}) as { next?: string };
+  const next = query.next ? `?next=${encodeURIComponent(safeNext(query.next))}` : '';
+  return reply.redirect(`/login${next}`, 303);
+});
+
+app.post('/login', handleLogin);
+app.post('/admin/login', handleLogin);
+
+app.get('/logout', async (req, reply) => {
+  const sessionId = sessionIdFromToken(cookie(req, ADMIN_COOKIE));
+  if (sessionId) sessions.destroy(sessionId);
+  clearAdminCookie(reply);
+  return reply.redirect('/login?notice=out', 303);
 });
 
 app.get('/admin/logout', async (req, reply) => {
   const sessionId = sessionIdFromToken(cookie(req, ADMIN_COOKIE));
-  if (sessionId) activeSessions.delete(sessionId);
+  if (sessionId) sessions.destroy(sessionId);
   clearAdminCookie(reply);
-  return reply.redirect('/admin/login', 303);
+  return reply.redirect('/login?notice=out', 303);
 });
-
 app.get('/admin', async (req, reply) => {
   if (!requireAdminPage(req, reply)) return reply;
   return reply.type('text/html; charset=utf-8').send(renderAdmin());
@@ -1123,17 +1257,133 @@ app.delete('/api/v1/admin/forms/:slug', async (req, reply) => {
   return { ok: true, removed: slug };
 });
 
-app.get('/api/v1/admin/settings', async (req, reply) => {
+/** Все группы, которые где-то упомянуты: у людей и у страниц. */
+function allGroups(): string[] {
+  const names = new Set<string>(users.groups());
+  for (const form of [...forms.values(), ...drafts.values()]) {
+    for (const group of form.access ?? []) names.add(group);
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+/** Следим, чтобы последний админ не остался без прав: иначе войти будет некому. */
+function ensureAdminRemains(nextRole: string, nextDisabled: boolean): void {
+  if (users.countAdmins() <= 1 && (nextRole !== 'admin' || nextDisabled)) {
+    throw new HttpError(400, 'это последний администратор: сначала назначьте другого');
+  }
+}
+
+app.get('/admin/users', async (req, reply) => {
+  if (!requireAdminPage(req, reply)) return reply;
+  return reply.type('text/html; charset=utf-8').send(renderUsersPage());
+});
+
+app.get('/admin/settings', async (req, reply) => {
+  if (!requireAdminPage(req, reply)) return reply;
+  return reply.type('text/html; charset=utf-8').send(
+    renderSettingsPage({
+      pages: [...forms.values()].map((form) => ({ slug: form.slug, title: form.title })),
+      users: users.list().length,
+      groups: allGroups().length,
+    }),
+  );
+});
+
+app.get('/api/v1/admin/users', async (req, reply) => {
   requireAdminApi(req, reply);
-  // токен записи нужен бэкенду; показываем его только вошедшему админу
+  return { users: users.publicList(), groups: allGroups() };
+});
+
+app.post('/api/v1/admin/users', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  try {
+    const user = users.create({
+      login: String(body.login ?? ''),
+      name: typeof body.name === 'string' ? body.name : undefined,
+      password: typeof body.password === 'string' ? body.password : undefined,
+      role: body.role === 'admin' ? 'admin' : 'user',
+      groups: Array.isArray(body.groups) ? body.groups.map(String) : [],
+    });
+    log.add({ kind: 'value', page: 'admin', name: 'user.create', ok: true, note: user.login });
+    return reply.code(201).send({ user: users.publicList().find((item) => item.login === user.login) });
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message);
+  }
+});
+
+app.put('/api/v1/admin/users/:login', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const login = normalizeLogin((req.params as { login: string }).login);
+  const existing = users.get(login);
+  if (!existing) throw new HttpError(404, 'такого пользователя нет');
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const nextRole = body.role === undefined ? existing.role : body.role === 'admin' ? 'admin' : 'user';
+  const nextDisabled = body.disabled === undefined ? Boolean(existing.disabled) : Boolean(body.disabled);
+  if (existing.role === 'admin' && !existing.disabled) ensureAdminRemains(nextRole, nextDisabled);
+
+  try {
+    const patch: Parameters<typeof users.update>[1] = { role: nextRole, disabled: nextDisabled };
+    if (body.name !== undefined) patch.name = String(body.name);
+    if (Array.isArray(body.groups)) patch.groups = body.groups.map(String);
+    if (typeof body.password === 'string' && body.password) patch.password = body.password;
+    const user = users.update(login, patch);
+    if (patch.password || nextDisabled) sessions.destroyUser(login);
+    log.add({ kind: 'value', page: 'admin', name: 'user.update', ok: true, note: login });
+    return { user: users.publicList().find((item) => item.login === user.login) };
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message);
+  }
+});
+
+app.delete('/api/v1/admin/users/:login', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const login = normalizeLogin((req.params as { login: string }).login);
+  const existing = users.get(login);
+  if (!existing) throw new HttpError(404, 'такого пользователя нет');
+  const me = currentUser(req);
+  if (me && me.login === login) throw new HttpError(400, 'свой аккаунт удалить нельзя');
+  if (existing.role === 'admin' && !existing.disabled) ensureAdminRemains('user', true);
+
+  users.remove(login);
+  sessions.destroyUser(login);
+  log.add({ kind: 'value', page: 'admin', name: 'user.delete', ok: true, note: login });
+  return { ok: true };
+});
+
+/** Настройки для экрана: секреты не отдаём, только признак «задан». */
+function settingsView() {
+  const data = settings.get();
+  const ldap = data.ldap ?? {};
   return {
     portalToken: config.token,
-    defaultPage: settings.get().defaultPage ?? '',
-    listView: settings.get().listView ?? 'cards',
-    indexTitle: settings.get().indexTitle ?? '',
-    indexLead: settings.get().indexLead ?? '',
-    staleMinutes: settings.get().staleMinutes ?? 30,
+    defaultPage: data.defaultPage ?? '',
+    listView: data.listView ?? 'cards',
+    indexTitle: data.indexTitle ?? '',
+    indexLead: data.indexLead ?? '',
+    staleMinutes: data.staleMinutes ?? 30,
+    envAdmin: data.envAdmin !== false,
+    backoff: data.backoff ?? { after: 5, baseMs: 1000, factor: 2, maxMs: 300000 },
+    ldap: {
+      enabled: Boolean(ldap.enabled),
+      url: ldap.url ?? '',
+      baseDn: ldap.baseDn ?? '',
+      bindDn: ldap.bindDn ?? '',
+      userFilter: ldap.userFilter ?? '(uid=%s)',
+      caFile: ldap.caFile ?? '',
+      adminGroup: ldap.adminGroup ?? '',
+      hasPassword: Boolean(ldap.bindPassword),
+    },
+    users: users.publicList().length,
+    groups: allGroups(),
+    sessions: sessions.count(),
   };
+}
+
+app.get('/api/v1/admin/settings', async (req, reply) => {
+  requireAdminApi(req, reply);
+  return settingsView();
 });
 
 app.put('/api/v1/admin/settings', async (req, reply) => {
@@ -1144,6 +1394,8 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     indexTitle?: unknown;
     indexLead?: unknown;
     staleMinutes?: unknown;
+    envAdmin?: unknown;
+    backoff?: unknown;
   };
 
   // меняем только то, что пришло: иначе правка вида списка сбрасывала бы страницу по умолчанию
@@ -1169,15 +1421,27 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     }
     settings.setListView(listView);
   }
+  if ('envAdmin' in body) {
+    const enabled = Boolean(body.envAdmin);
+    if (!enabled && users.countAdmins() === 0) {
+      throw new HttpError(400, 'нельзя выключить: кроме аварийного входа нет ни одного администратора');
+    }
+    settings.setEnvAdmin(enabled);
+  }
+  if ('backoff' in body && body.backoff && typeof body.backoff === 'object') {
+    const raw = body.backoff as Record<string, unknown>;
+    const after = Math.trunc(Number(raw.after));
+    const baseMs = Math.trunc(Number(raw.baseMs));
+    const factor = Number(raw.factor);
+    const maxMs = Math.trunc(Number(raw.maxMs));
+    if (!(after >= 1 && after <= 20)) throw new HttpError(400, 'задержка: попыток от 1 до 20');
+    if (!(baseMs >= 100 && baseMs <= 60000)) throw new HttpError(400, 'задержка: пауза от 100 мс до 60 с');
+    if (!(factor >= 1 && factor <= 10)) throw new HttpError(400, 'задержка: множитель от 1 до 10');
+    if (!(maxMs >= 1000 && maxMs <= 3600000)) throw new HttpError(400, 'задержка: предел от 1 с до 1 ч');
+    settings.setBackoff({ after, baseMs, factor: Math.round(factor * 100) / 100, maxMs });
+  }
   log.add({ kind: 'value', page: 'admin', name: 'admin.settings', ok: true, note: JSON.stringify(body) });
-  return {
-    ok: true,
-    defaultPage: settings.get().defaultPage ?? '',
-    listView: settings.get().listView ?? 'cards',
-    indexTitle: settings.get().indexTitle ?? '',
-    indexLead: settings.get().indexLead ?? '',
-    staleMinutes: settings.get().staleMinutes ?? 30,
-  };
+  return settingsView();
 });
 
 app.get('/api/v1/admin/tokens', async (req, reply) => {

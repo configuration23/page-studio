@@ -93,6 +93,8 @@ export const formSchema = z
     lead: z.string().max(600).optional(),
     /** Скрыта из списка страниц, но открывается по прямой ссылке. */
     hidden: z.boolean().default(false),
+    /** Кто видит страницу: имена групп. Пусто — для всех. */
+    access: z.array(z.string().min(1).max(40)).max(20).default([]),
     canvas: z
       .object({
         width: z.number().int().min(320).max(1920).default(960),
