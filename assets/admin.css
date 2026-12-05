@@ -490,3 +490,37 @@ main {
   max-width: 760px; padding: 0 12px; border-radius: 8px; background: #1d2a44; border: 1px solid #2f4a7a;
   color: #9cc0ff; font-size: 12px; }
 .page-link-note.is-empty { visibility: hidden; }
+
+/* светлая тема */
+[data-theme="light"] {
+  --bg: #f2f5f9;
+  --panel: #ffffff;
+  --panel2: #eef2f8;
+  --line: #d7dde5;
+  --text: #1b2330;
+  --muted: #5b6472;
+  --accent: #2f6fe0;
+  --ok: #1a7f37;
+  --err: #c62828;
+  --form: #ffffff;
+  --ink: #161a20;
+}
+[data-theme="light"] .btn:hover { border-color: #b9c6d8; }
+[data-theme="light"] #status.ok { color: #1a7f37; }
+[data-theme="light"] #status.err,
+[data-theme="light"] .btn.danger,
+[data-theme="light"] .int-log .row.fail { color: #c62828; }
+[data-theme="light"] .int-section h4 { color: #374151; }
+[data-theme="light"] .modal-hint code { color: #1f5fbf; }
+[data-theme="light"] #canvas { box-shadow: 0 16px 40px rgba(20, 30, 50, 0.18); }
+[data-theme="light"] #stage { background: radial-gradient(circle at 50% 0, #ffffff, var(--bg) 60%); }
+[data-theme="light"] .page-link-note { background: #e8f0fe; border-color: #b6cdf2; color: #1f4f9c; }
+[data-theme="light"] .modal { background: rgba(20, 30, 50, 0.35); }
+[data-theme="light"] .modal-box { box-shadow: 0 24px 60px rgba(20, 30, 50, 0.25); }
+[data-theme="light"] .palette .ic, [data-theme="light"] #palette .ic { color: #5b6472; }
+[data-theme="light"] .draft-badge, [data-theme="light"] .dirty-badge { color: #8a5a00; background: #fff6e0; border-color: #ead9a8; }
+
+/* логотип в настройках страницы */
+.logo-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
+.logo-preview { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); }
+.modal-box input[type="file"] { padding: 6px; font-size: 12px; }

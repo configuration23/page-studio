@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { parse as parseQuery } from 'node:querystring';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { PageStateStore, PAGE_STATES } from './pagestate.js';
 import { ComboOptionsStore, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
+import { imageSize } from './imagelib.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
@@ -107,6 +108,7 @@ function indexItems(user: User | null): Array<{
       accessNote: accessNote(form),
       hidden: form.hidden,
       link: form.link,
+      logo: form.logo,
     }));
 }
 const state = new StateStore(config.dataDir);
@@ -427,6 +429,28 @@ function galleriesOf(form: Form): Record<string, Array<{ imageId: string; note?:
   return out;
 }
 
+/**
+ * Тема — один параметр портала. Подставляем её в готовую HTML-страницу, чтобы не
+ * протаскивать через все шаблоны. «Как в браузере» разрешается на клиенте и следит
+ * за сменой системной темы.
+ */
+app.addHook('onSend', async (_req, reply, payload) => {
+  if (typeof payload !== 'string') return payload;
+  const type = String(reply.getHeader('content-type') ?? '');
+  if (!type.includes('text/html')) return payload;
+  if (!payload.includes('<html lang="ru">')) return payload;
+
+  const theme = settings.get().theme ?? 'dark';
+  let html = payload.replace('<html lang="ru">', `<html lang="ru" data-theme="${theme}">`);
+  if (theme === 'auto') {
+    html = html.replace(
+      '</body>',
+      `<script>(function(){var m=window.matchMedia('(prefers-color-scheme: light)');function a(){document.documentElement.dataset.theme=m.matches?'light':'dark';}a();if(m.addEventListener)m.addEventListener('change',a);})();</script></body>`,
+    );
+  }
+  return html;
+});
+
 app.setErrorHandler((rawError: unknown, _req, reply) => {
   const error = rawError as Error & { statusCode?: number };
   if (error instanceof HttpError) {
@@ -608,6 +632,63 @@ app.get('/media/:id', async (req, reply) => {
     reply.header('content-security-policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
   }
   return reply.type(record.contentType).send(createReadStream(images.pathOf(record)));
+});
+
+/** Логотипы страниц для списка: отдельно от галереи, с жёсткими лимитами. */
+const LOGO_DIR = join(config.dataDir, 'logos');
+const LOGO_MAX_BYTES = 200 * 1024;
+const LOGO_MAX_SIDE = 600;
+
+function removeLogosOf(slug: string, keep?: string): void {
+  try {
+    for (const file of readdirSync(LOGO_DIR)) {
+      if (file.startsWith(`${slug}-`) && file !== keep) unlinkSync(join(LOGO_DIR, file));
+    }
+  } catch {
+    /* каталога ещё нет — и хорошо */
+  }
+}
+
+app.post('/api/v1/admin/forms/:slug/logo', { bodyLimit: 512 * 1024 }, async (req, reply) => {
+  requireAdminApi(req, reply);
+  const form = drafts.get((req.params as { slug: string }).slug) ?? getForm((req.params as { slug: string }).slug);
+
+  const contentType = String(req.headers['content-type'] ?? '').split(';')[0]!.trim();
+  if (contentType !== 'image/png' && contentType !== 'image/jpeg') {
+    throw new HttpError(415, 'логотип: нужен image/png или image/jpeg');
+  }
+  const body = req.body;
+  if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(400, 'пустой файл');
+  if (body.length > LOGO_MAX_BYTES) {
+    throw new HttpError(413, `логотип больше ${Math.round(LOGO_MAX_BYTES / 1024)} КБ`);
+  }
+
+  const size = imageSize(body);
+  if (!size) throw new HttpError(400, 'файл не похож на PNG или JPEG');
+  if (size.width > LOGO_MAX_SIDE || size.height > LOGO_MAX_SIDE) {
+    throw new HttpError(400, `логотип больше ${LOGO_MAX_SIDE}×${LOGO_MAX_SIDE} пикселей`);
+  }
+
+  mkdirSync(LOGO_DIR, { recursive: true });
+  const hash = createHash('sha1').update(body).digest('hex').slice(0, 8);
+  const ext = contentType === 'image/png' ? 'png' : 'jpg';
+  const name = `${form.slug}-${hash}.${ext}`;
+  writeFileSync(join(LOGO_DIR, name), body);
+  removeLogosOf(form.slug, name);
+  log.add({ kind: 'value', page: form.slug, name: `${form.slug}.logo`, ok: true, note: `${name} ${size.width}×${size.height}` });
+  return reply.code(201).send({ logo: name, width: size.width, height: size.height });
+});
+
+app.get('/logo/:file', async (req, reply) => {
+  const file = (req.params as { file: string }).file;
+  if (!/^[a-z0-9][a-z0-9-]{0,40}-[a-f0-9]{8}\.(png|jpg)$/.test(file)) {
+    return reply.code(404).send({ error: 'логотипа нет' });
+  }
+  const path = join(LOGO_DIR, file);
+  if (!existsSync(path)) return reply.code(404).send({ error: 'логотипа нет' });
+  reply.header('cache-control', 'public, max-age=31536000, immutable');
+  reply.header('x-content-type-options', 'nosniff');
+  return reply.type(file.endsWith('.png') ? 'image/png' : 'image/jpeg').send(createReadStream(path));
 });
 
 app.get('/api/v1/forms/:slug/manifest', async (req) => {
@@ -896,6 +977,7 @@ function compactForm(form: Form) {
     ...(form.hidden ? { hidden: true } : {}),
     ...(form.access && form.access.length > 0 ? { access: [...form.access] } : {}),
     ...(form.link ? { link: form.link } : {}),
+    ...(form.logo ? { logo: form.logo } : {}),
     canvas: {
       width: form.canvas.width,
       ...(form.canvas.height ? { height: form.canvas.height } : {}),
@@ -1376,6 +1458,7 @@ app.delete('/api/v1/admin/forms/:slug', async (req, reply) => {
   state.removeForm(slug);
   pageStates.remove(slug);
   combos.removeForm(slug);
+  removeLogosOf(slug);
   log.add({ kind: 'value', page: slug, name: 'admin.delete', ok: true });
   return { ok: true, removed: slug };
 });
@@ -1487,6 +1570,7 @@ function settingsView() {
     indexLead: data.indexLead ?? '',
     staleMinutes: data.staleMinutes ?? 30,
     envAdmin: data.envAdmin !== false,
+    theme: data.theme ?? 'dark',
     backoff: data.backoff ?? { after: 5, baseMs: 1000, factor: 2, maxMs: 300000 },
     ldap: {
       enabled: Boolean(ldap.enabled),
@@ -1679,6 +1763,7 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     indexLead?: unknown;
     staleMinutes?: unknown;
     envAdmin?: unknown;
+    theme?: unknown;
     backoff?: unknown;
   };
 
@@ -1704,6 +1789,13 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
       throw new HttpError(400, 'вид списка: cards, rows или compact');
     }
     settings.setListView(listView);
+  }
+  if ('theme' in body) {
+    const theme = String(body.theme ?? '');
+    if (theme !== 'dark' && theme !== 'light' && theme !== 'auto') {
+      throw new HttpError(400, 'тема: dark, light или auto');
+    }
+    settings.setTheme(theme);
   }
   if ('envAdmin' in body) {
     const enabled = Boolean(body.envAdmin);

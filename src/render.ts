@@ -605,6 +605,7 @@ export function renderIndex(
     accessNote?: string;
     hidden?: boolean;
     link?: string;
+    logo?: string;
   }>,
   view: 'cards' | 'rows' | 'compact' = 'cards',
   heading: { title?: string; lead?: string } = {},
@@ -619,6 +620,7 @@ export function renderIndex(
       const target = external ? ' target="_blank" rel="noopener"' : '';
       const meta = external ? '↗ ссылка' : `${item.elements} элемент(ов)`;
       return `<a class="page" href="${href}"${target} data-state-for="${escapeHtml(item.slug)}">
+      ${item.logo ? `<img class="page-logo" src="/logo/${escapeHtml(item.logo)}" alt="">` : ''}
       <div class="slug">${escapeHtml(item.slug)}</div>
       <h2>${escapeHtml(item.title)}</h2>
       ${item.lead ? `<p>${escapeHtml(item.lead)}</p>` : ''}

@@ -17,6 +17,8 @@ export type Settings = {
   staleMinutes?: number;
   /** Аварийный вход из .env: выключается в настройках, по умолчанию включён. */
   envAdmin?: boolean;
+  /** Тема портала: тёмная, светлая или как в браузере. */
+  theme?: 'dark' | 'light' | 'auto';
   /** Задержка после неудачных попыток входа. */
   backoff?: {
     after: number;
@@ -98,6 +100,11 @@ export class SettingsStore {
 
   setEnvAdmin(enabled: boolean): void {
     this.data.envAdmin = enabled;
+    this.save();
+  }
+
+  setTheme(theme: 'dark' | 'light' | 'auto'): void {
+    this.data.theme = theme;
     this.save();
   }
 

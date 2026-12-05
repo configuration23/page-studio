@@ -351,3 +351,29 @@ a.img-open { color: inherit; }
 .spoiler summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 13px; user-select: none; }
 .spoiler summary:hover { background: #eef2f8; }
 .spoiler > .txt { padding: 0 12px 10px; }
+
+/* светлая тема */
+[data-theme="light"] {
+  --bg: #eef1f6;
+  --text: #1b2330;
+  --muted: #5b6472;
+  --form: #ffffff;
+  --ink: #161a20;
+  --ink-muted: #5b6472;
+  --edge: #d6dbe4;
+  --line: #d7dde5;
+  --accent: #2f6fe0;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+  --err: #c62828;
+}
+[data-theme="light"] .tag { color: #1f4f9c; border-color: #b6cdf2; background: #e8f0fe; }
+[data-theme="light"] .topbar .badge-note { color: #8a5a00; }
+[data-theme="light"] .topbar .navlink:hover { border-color: var(--accent); }
+[data-theme="light"] .toast { background: #1f2631; color: #fff; }
+
+/* логотип страницы в списке */
+.page-logo { display: block; object-fit: cover; border-radius: 10px; margin-bottom: 10px; background: #eef1f5; }
+.view-cards .page-logo { width: 64px; height: 64px; }
+.view-rows .page-logo { width: 44px; height: 44px; float: left; margin: 0 12px 8px 0; }
+.view-compact .page-logo { width: 24px; height: 24px; display: inline-block; vertical-align: middle; margin: 0 8px 0 0; border-radius: 6px; }

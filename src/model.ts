@@ -114,6 +114,8 @@ export const formSchema = z
     access: z.array(z.string().min(1).max(40)).max(20).default([]),
     /** Если задана — страница-ссылка: плашка ведёт сюда, /p/<slug> перенаправляет. */
     link: z.string().max(500).optional(),
+    /** Логотип страницы для списка: имя файла из data/logos. */
+    logo: z.string().max(80).optional(),
     canvas: z
       .object({
         width: z.number().int().min(320).max(1920).default(960),

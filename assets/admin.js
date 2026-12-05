@@ -1327,6 +1327,65 @@
     if (on) $('#page-link').focus();
   });
 
+  function renderLogoPreview() {
+    var preview = $('#page-logo-preview');
+    var remove = $('#page-logo-remove');
+    if (!preview) return;
+    if (state.form && state.form.logo) {
+      preview.src = '/logo/' + state.form.logo;
+      preview.hidden = false;
+      if (remove) remove.hidden = false;
+    } else {
+      preview.removeAttribute('src');
+      preview.hidden = true;
+      if (remove) remove.hidden = true;
+    }
+  }
+
+  $('#page-logo-input').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file || !state.slug) return;
+    var input = this;
+    if (file.size > 200 * 1024) {
+      setStatus('логотип больше 200 КБ', 'err');
+      input.value = '';
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      fetch('/api/v1/admin/forms/' + state.slug + '/logo', {
+        method: 'POST',
+        headers: { 'content-type': file.type },
+        body: reader.result,
+      })
+        .then(function (res) {
+          return res.json().then(function (body) {
+            if (!res.ok) throw new Error(body.error || 'HTTP ' + res.status);
+            return body;
+          });
+        })
+        .then(function (data) {
+          state.form.logo = data.logo;
+          markDirty();
+          renderLogoPreview();
+          setStatus('логотип загружен — сохраните страницу', 'ok');
+        })
+        .catch(function (err) {
+          setStatus('логотип не загрузился: ' + err.message, 'err');
+        });
+      input.value = '';
+    };
+    reader.readAsArrayBuffer(file);
+  });
+
+  $('#page-logo-remove').addEventListener('click', function () {
+    if (!state.form) return;
+    delete state.form.logo;
+    markDirty();
+    renderLogoPreview();
+    setStatus('логотип убран — сохраните страницу');
+  });
+
   $('#page-settings').addEventListener('click', function () {
     if (!state.form) return;
     $('#page-title').value = state.form.title || '';
@@ -1339,6 +1398,7 @@
     $('#page-redirect').checked = Boolean(state.form.link);
     $('#page-link').disabled = !state.form.link;
     $('#page-access-hint').textContent = accessHintText();
+    renderLogoPreview();
     pageModal.hidden = false;
     $('#page-title').focus();
   });

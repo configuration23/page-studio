@@ -102,6 +102,8 @@ GET  /api/v1/admin/users                   список, создание, пр�
 GET  /admin/settings                       общие настройки портала
 GET  /api/v1/admin/settings                настройки: чтение и запись
 GET  /api/v1/forms/<slug>/elements/<id>/html  разметка одного элемента (для SSE)
+POST /api/v1/admin/forms/<slug>/logo       загрузить логотип страницы (PNG/JPEG, 600×600, 200 КБ)
+GET  /logo/<file>                           логотип страницы из data/logos
 GET  /api/v1/admin/export                  выгрузка: страницы, настройки, цели, люди
 GET  /api/v1/admin/snapshots               список снимков в data/backups
 POST /api/v1/admin/snapshots               сделать снимок

@@ -206,6 +206,12 @@ export function renderAdmin(): string {
         <label class="check-row"><input type="checkbox" id="page-redirect"> редирект на другой ресурс</label>
         <label>Адрес ссылки<input id="page-link" autocomplete="off" placeholder="https://… или /pages" disabled></label>
         <p class="modal-hint">Включите «редирект» — адрес станет активным. Плашка в списке будет вести туда, а <code>/p/&lt;slug&gt;</code> перенаправит. Страница может быть пустой: сохранится, но ничего не покажет.</p>
+        <label>Логотип в списке<input type="file" id="page-logo-input" accept="image/png,image/jpeg"></label>
+        <div class="logo-row">
+          <img id="page-logo-preview" class="logo-preview" alt="" hidden>
+          <button class="btn" id="page-logo-remove" type="button" hidden>убрать</button>
+        </div>
+        <p class="modal-hint">PNG или JPEG, до 600×600 пикселей и 200 КБ. Показывается в плитке, строках и компактном списке.</p>
       </section>
       <section>
         <h4>Доступ</h4>

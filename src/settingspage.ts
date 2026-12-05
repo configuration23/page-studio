@@ -88,6 +88,15 @@ export function renderSettingsPage(options: {
           <option value="compact">компактный список</option>
         </select>
       </label>
+      <label>Тема
+        <select id="theme">
+          <option value="dark">тёмная</option>
+          <option value="light">светлая</option>
+          <option value="auto">как в браузере</option>
+        </select>
+      </label>
+    </div>
+    <div class="grid">
       <label>Открывать при входе
         <select id="default-page"><option value="">список страниц</option>${pageOptions}</select>
       </label>
@@ -164,6 +173,7 @@ export function renderSettingsPage(options: {
     document.getElementById('index-title').value = settings.indexTitle || '';
     document.getElementById('index-lead').value = settings.indexLead || '';
     document.getElementById('list-view').value = settings.listView || 'cards';
+    document.getElementById('theme').value = settings.theme || 'dark';
     document.getElementById('default-page').value = settings.defaultPage || '';
     document.getElementById('stale-minutes').value = settings.staleMinutes || 30;
     document.getElementById('env-admin').checked = settings.envAdmin !== false;
@@ -281,6 +291,7 @@ export function renderSettingsPage(options: {
       indexTitle: document.getElementById('index-title').value.trim(),
       indexLead: document.getElementById('index-lead').value.trim(),
       listView: document.getElementById('list-view').value,
+      theme: document.getElementById('theme').value,
       defaultPage: document.getElementById('default-page').value,
       staleMinutes: parseInt(document.getElementById('stale-minutes').value, 10),
       envAdmin: document.getElementById('env-admin').checked,
