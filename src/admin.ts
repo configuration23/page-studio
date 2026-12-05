@@ -181,6 +181,8 @@ export function renderAdmin(): string {
         <label>Ширина канваса, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
         <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="по содержимому"></label>
         <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная: элемент ниже границы подсвечивается на канвасе.</p>
+        <label>Адрес ссылки<input id="page-link" autocomplete="off" placeholder="https://… или /pages; пусто — обычная страница"></label>
+        <p class="modal-hint">Если адрес задан, страница становится ссылкой: плашка в списке ведёт туда, а <code>/p/&lt;slug&gt;</code> перенаправляет. Доступ и скрытость работают как обычно.</p>
       </section>
       <section>
         <h4>Доступ</h4>

@@ -13,6 +13,8 @@ export const KINDS = [
   'list',
   'status',
   'onload',
+  'link',
+  'hint',
 ] as const;
 
 export type Kind = (typeof KINDS)[number];
@@ -62,6 +64,14 @@ export const propsSchema = z.object({
   zoom: z.boolean().optional(),
   /** Картинка: открывать отдельным окном без интерфейса. */
   newWindow: z.boolean().optional(),
+  /** Ссылка: куда ведёт. Только http(s) или путь от корня. */
+  href: z.string().max(500).optional(),
+  /** Ссылка: открывать в новой вкладке. */
+  newTab: z.boolean().optional(),
+  /** Подсказка: где показывать. */
+  place: z.enum(['top', 'right', 'bottom', 'left']).optional(),
+  /** Подсказка: по наведению или по клику. */
+  trigger: z.enum(['hover', 'click']).optional(),
 });
 
 export type ElementProps = z.infer<typeof propsSchema>;
@@ -95,6 +105,8 @@ export const formSchema = z
     hidden: z.boolean().default(false),
     /** Кто видит страницу: имена групп. Пусто — для всех. */
     access: z.array(z.string().min(1).max(40)).max(20).default([]),
+    /** Если задана — страница-ссылка: плашка ведёт сюда, /p/<slug> перенаправляет. */
+    link: z.string().max(500).optional(),
     canvas: z
       .object({
         width: z.number().int().min(320).max(1920).default(960),
@@ -107,8 +119,22 @@ export const formSchema = z
     aliases: z.record(z.string(), z.string()).default({}),
   })
   .superRefine((form, ctx) => {
+    if (form.link && !/^(https?:\/\/|\/)/.test(form.link)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['link'],
+        message: 'ссылка: http(s):// или / от корня',
+      });
+    }
     const seen = new Set<string>();
     for (const [i, el] of form.elements.entries()) {
+      if (el.kind === 'link' && el.props.href && !/^(https?:\/\/|\/)/.test(el.props.href)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['elements', i, 'props', 'href'],
+          message: 'адрес ссылки: http(s):// или / от корня',
+        });
+      }
       if (seen.has(el.id)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

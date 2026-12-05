@@ -89,6 +89,22 @@
       props: [],
       hint: 'событие при открытии страницы',
       detail: 'Невидимый на странице триггер: как только посетитель открыл страницу, портал отправляет на выбранную цель событие on_open_<id> со снимком формы. Нужен для страниц-дашбордов: открыл — бэкенд сразу узнал и записал статусы. В дизайнере виден рамкой, на странице его нет.'
+    },
+    {
+      kind: 'link',
+      name: 'Ссылка',
+      ic: '↗',
+      props: ['label', 'href', 'newTab', 'primary'],
+      hint: 'переход по адресу',
+      detail: 'Кнопка-ссылка: ведёт на адрес в новой или текущей вкладке. Данных не хранит, событий не шлёт. Адрес — http(s):// или путь от корня, например /pages.'
+    },
+    {
+      kind: 'hint',
+      name: 'Подсказка',
+      ic: '?',
+      props: ['text', 'place', 'trigger'],
+      hint: 'значок «?» с текстом',
+      detail: 'Значок «?» в кружке: при наведении или клике показывает короткий текст — как заполнить поле, что означает кнопка. Данных не хранит и методов не имеет.'
     }
   ];
 
@@ -866,6 +882,27 @@
       if (props.indexOf('primary') >= 0) {
         html += row('главная', '<input type="checkbox" data-prop="p:primary"' + (el.props.primary !== false ? ' checked' : '') + '>');
       }
+      if (props.indexOf('href') >= 0) {
+        html += row('адрес', textInput('p:href', el.props.href, 'https://… или /pages'));
+        html += row('новая вкладка', '<input type="checkbox" data-prop="p:newTab"' + (el.props.newTab !== false ? ' checked' : '') + '>');
+      }
+      if (props.indexOf('place') >= 0) {
+        html += row('положение',
+          '<select data-prop="p:place">' +
+            ['top', 'right', 'bottom', 'left'].map(function (value) {
+              var titles = { top: 'сверху', right: 'справа', bottom: 'снизу', left: 'слева' };
+              return '<option value="' + value + '"' + ((el.props.place || 'top') === value ? ' selected' : '') + '>' + titles[value] + '</option>';
+            }).join('') +
+          '</select>');
+      }
+      if (props.indexOf('trigger') >= 0) {
+        html += row('показ',
+          '<select data-prop="p:trigger">' +
+            ['hover', 'click'].map(function (value) {
+              return '<option value="' + value + '"' + ((el.props.trigger || 'hover') === value ? ' selected' : '') + '>' + (value === 'hover' ? 'при наведении' : 'по клику') + '</option>';
+            }).join('') +
+          '</select>');
+      }
       if (props.indexOf('limit') >= 0) html += row('штук', numberInput('p:limit', el.props.limit));
       if (props.indexOf('empty') >= 0) html += row('пусто', textInput('p:empty', el.props.empty, 'текст, когда ничего нет'));
       if (props.indexOf('preview') >= 0) {
@@ -1013,6 +1050,7 @@
     $('#page-height').value = state.form.canvas.height || '';
     $('#page-hidden').checked = Boolean(state.form.hidden);
     $('#page-access').value = (state.form.access || []).join(', ');
+    $('#page-link').value = state.form.link || '';
     $('#page-access-hint').textContent = accessHintText();
     pageModal.hidden = false;
     $('#page-title').focus();
@@ -1054,6 +1092,9 @@
 
     state.form.hidden = $('#page-hidden').checked;
     state.form.access = access;
+    var pageLink = $('#page-link').value.trim();
+    if (pageLink) state.form.link = pageLink;
+    else delete state.form.link;
 
     // после смены ширины элементы не должны вылезать за канвас
     state.form.elements.forEach(function (el) {

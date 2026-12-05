@@ -11,3 +11,4 @@ import '../test/users.test.mjs';
 import '../test/access.test.mjs';
 import '../test/snapshot.test.mjs';
 import '../test/install.test.mjs';
+import '../test/link-hint.test.mjs';

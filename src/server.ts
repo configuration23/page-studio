@@ -93,6 +93,7 @@ function indexItems(user: User | null): Array<{
   health: { state: string; text: string; ts?: string };
   accessNote: string;
   hidden: boolean;
+  link?: string;
 }> {
   return [...forms.values()]
     .filter((form) => canView(user, form))
@@ -105,6 +106,7 @@ function indexItems(user: User | null): Array<{
       health: healthOf(form),
       accessNote: accessNote(form),
       hidden: form.hidden,
+      link: form.link,
     }));
 }
 const state = new StateStore(config.dataDir);
@@ -545,6 +547,8 @@ app.get('/p/:slug', async (req, reply) => {
     return reply.code(403).type('text/html; charset=utf-8').send(renderForbidden());
   }
 
+  if (!isDraft && form.link) return reply.redirect(form.link, 302);
+
   const sid = ensureSid(req, reply);
   const values = state.values(form, sid);
   const footer =
@@ -851,6 +855,7 @@ function compactForm(form: Form) {
     ...(form.lead ? { lead: form.lead } : {}),
     ...(form.hidden ? { hidden: true } : {}),
     ...(form.access && form.access.length > 0 ? { access: [...form.access] } : {}),
+    ...(form.link ? { link: form.link } : {}),
     canvas: {
       width: form.canvas.width,
       ...(form.canvas.height ? { height: form.canvas.height } : {}),

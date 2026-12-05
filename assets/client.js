@@ -325,6 +325,30 @@
     if (list.indexOf(select.value) < 0) select.value = list[0];
   }
 
+  // подсказка «?»: по клику открывается на телефоне, Esc и клик мимо закрывают
+  function closeHints() {
+    Array.prototype.forEach.call(document.querySelectorAll('.hint-wrap.is-open'), function (node) {
+      node.classList.remove('is-open');
+      var button = node.querySelector('.hint-mark');
+      if (button) button.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var mark = event.target.closest ? event.target.closest('.hint-mark') : null;
+    if (mark) {
+      var wrap = mark.parentElement;
+      var opened = wrap.classList.toggle('is-open');
+      mark.setAttribute('aria-expanded', opened ? 'true' : 'false');
+      return;
+    }
+    closeHints();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeHints();
+  });
+
   if (window.EventSource) {
     var source = new EventSource('/api/v1/forms/' + PAGE + '/stream');
     source.onmessage = function (event) {

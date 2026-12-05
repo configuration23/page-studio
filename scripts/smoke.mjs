@@ -55,6 +55,25 @@ const TEST_FORM = {
     { id: 'ghost', kind: 'label', x: 40, y: 750, w: 400, h: 40, hidden: true, props: { text: 'скрыто' } },
     { id: 'off', kind: 'button', x: 600, y: 560, w: 200, h: 40, disabled: true, label: 'Неактивна' },
     { id: 'kind', kind: 'combo', x: 600, y: 620, w: 300, h: 40, props: { options: ['Первый', 'Второй'], value: 'Первый' } },
+    {
+      id: 'docs',
+      kind: 'link',
+      x: 40,
+      y: 620,
+      w: 220,
+      h: 40,
+      label: 'Документация',
+      props: { href: 'https://example.com/docs', newTab: true },
+    },
+    {
+      id: 'tip',
+      kind: 'hint',
+      x: 280,
+      y: 620,
+      w: 40,
+      h: 40,
+      props: { text: 'Подсказка к полю', place: 'right', trigger: 'click' },
+    },
   ],
 };
 
@@ -157,6 +176,12 @@ async function main() {
     check(
       'текст умеет обновляться без перезагрузки',
       pageHtml.includes('PSMarkup') && pageHtml.includes('data-format='),
+    );
+    check(
+      'ссылка и подсказка на странице',
+      pageHtml.includes('https://example.com/docs') &&
+        pageHtml.includes('class="hint-wrap hint-right"') &&
+        pageHtml.includes('Подсказка к полю'),
     );
 
     // оформление текста: маркдаун и выравнивание (до того, как бэкенд перезапишет текст)
@@ -637,6 +662,22 @@ async function main() {
       lastStatus = res.status;
     }
     check('после серии неудач вход ждёт', lastStatus === 429, `код ${lastStatus}`);
+
+    // --- страница-ссылка -------------------------------------------------------
+    const linked = JSON.parse(JSON.stringify(TEST_FORM));
+    linked.link = 'https://example.com/linked';
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ form: linked }),
+    });
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}/publish`, { method: 'POST', headers: { cookie: session } });
+    const redirected = await fetch(`${BASE}/p/${PAGE}`, { redirect: 'manual' });
+    check(
+      'страница-ссылка перенаправляет',
+      redirected.status === 302 && String(redirected.headers.get('location') || '').includes('example.com/linked'),
+      `код ${redirected.status}`,
+    );
 
   } finally {
     // за собой убираем всегда, даже если проверка упала

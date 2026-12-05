@@ -154,6 +154,20 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       const cls = p.primary === false ? 'btn ghost' : 'btn';
       return `<button class="${cls}" type="button">${escapeHtml(el.label ?? 'Кнопка')}</button>`;
     }
+    case 'link': {
+      const href = p.href && /^(https?:\/\/|\/)/.test(p.href) ? p.href : '';
+      const cls = p.primary === false ? 'btn ghost' : 'btn';
+      const text = escapeHtml(el.label ?? 'Ссылка');
+      if (!href) return `<span class="${cls}" aria-disabled="true">${text}</span>`;
+      const target = p.newTab === false ? '' : ' target="_blank" rel="noopener"';
+      return `<a class="${cls}" href="${escapeHtml(href)}"${target}>${text}</a>`;
+    }
+    case 'hint': {
+      const place = p.place ?? 'top';
+      const trigger = p.trigger ?? 'hover';
+      const text = escapeHtml(p.text ?? el.label ?? 'Подсказка');
+      return `<span class="hint-wrap hint-${place}" data-trigger="${trigger}"><button type="button" class="hint-mark" aria-label="Подсказка" aria-expanded="false">?</button><span class="hint-body" role="tooltip">${text}</span></span>`;
+    }
     case 'image': {
       const imageValue = value as ImageValue;
       const imageId = imageValue?.imageId ? String(imageValue.imageId) : '';
@@ -337,6 +351,7 @@ export function renderIndex(
     health?: { state: string; text?: string; ts?: string };
     accessNote?: string;
     hidden?: boolean;
+    link?: string;
   }>,
   view: 'cards' | 'rows' | 'compact' = 'cards',
   heading: { title?: string; lead?: string } = {},
@@ -345,15 +360,19 @@ export function renderIndex(
   const indexLead =
     heading.lead || 'Портал-конструктор: элементы — это методы, обвязка — в бэкенде.';
   const cards = items
-    .map(
-      (item) => `<a class="page" href="/p/${escapeHtml(item.slug)}" data-state-for="${escapeHtml(item.slug)}">
+    .map((item) => {
+      const external = Boolean(item.link);
+      const href = external ? escapeHtml(item.link) : `/p/${escapeHtml(item.slug)}`;
+      const target = external ? ' target="_blank" rel="noopener"' : '';
+      const meta = external ? '↗ ссылка' : `${item.elements} элемент(ов)`;
+      return `<a class="page" href="${href}"${target} data-state-for="${escapeHtml(item.slug)}">
       <div class="slug">${escapeHtml(item.slug)}</div>
       <h2>${escapeHtml(item.title)}</h2>
       ${item.lead ? `<p>${escapeHtml(item.lead)}</p>` : ''}
-      <div class="meta">${item.elements} элемент(ов)</div>
+      <div class="meta">${meta}</div>
       ${stateBadge(item.health ?? item.state)}
-    </a>`,
-    )
+    </a>`;
+    })
     .join('\n    ');
 
   return `<!DOCTYPE html>
@@ -396,6 +415,22 @@ ${CSS}
 .card-state.state-stale i { background: #d29922; }
 .card-state.state-off i { background: #6b7787; }
 .access-note { margin-top: 6px; font-size: 11px; color: #7d8794; }
+.hint-wrap { position: relative; display: inline-flex; align-items: center; }
+.hint-mark { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #3d5a86; background: #1b2432;
+  color: #9ec1ff; font: 600 12px/1 inherit; cursor: pointer; }
+.hint-mark:hover { border-color: #4f8cff; }
+.hint-body { position: absolute; z-index: 40; width: max-content; max-width: 280px; padding: 8px 10px;
+  border-radius: 8px; background: #121722; border: 1px solid #2b3749; color: #d7dee7; font-size: 12px;
+  line-height: 1.45; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); display: none; text-align: left; }
+.hint-wrap:hover .hint-body,
+.hint-wrap:focus-within .hint-body,
+.hint-wrap.is-open .hint-body { display: block; }
+.hint-wrap[data-trigger="click"]:hover .hint-body { display: none; }
+.hint-wrap[data-trigger="click"].is-open .hint-body { display: block; }
+.hint-top .hint-body { bottom: 28px; left: 50%; transform: translateX(-50%); }
+.hint-bottom .hint-body { top: 28px; left: 50%; transform: translateX(-50%); }
+.hint-right .hint-body { left: 30px; top: 50%; transform: translateY(-50%); }
+.hint-left .hint-body { right: 30px; top: 50%; transform: translateY(-50%); }
 .index .admin { margin-top: 28px; font-size: 13px; }
 .index .admin a { color: var(--muted); }
 
