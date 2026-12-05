@@ -266,8 +266,9 @@
     showGuideY(null);
   }
 
-  var state = { slug: null, form: null, selected: null, dirty: false, dragging: false, hasDraft: false, targets: [], defaultPage: '', listView: 'cards', indexTitle: '', indexLead: '', staleMinutes: 30 };
+  var state = { slug: null, form: null, selected: null, selection: [], zoom: 1, dirty: false, dragging: false, hasDraft: false, targets: [], defaultPage: '', listView: 'cards', indexTitle: '', indexLead: '', staleMinutes: 30 };
   var history = [];
+  var future = [];
   var HISTORY_LIMIT = 20;
   var armSnapshot = true;
 
@@ -277,6 +278,7 @@
     if (history.length && history[history.length - 1] === json) return;
     history.push(json);
     if (history.length > HISTORY_LIMIT) history.shift();
+    future.length = 0;
   }
 
   function undo() {
@@ -284,14 +286,31 @@
       setStatus('нечего отменять');
       return;
     }
+    future.push(JSON.stringify(state.form));
     state.form = JSON.parse(history.pop());
     var exists = state.form.elements.some(function (el) { return el.id === state.selected; });
     if (!exists) {
-      state.selected = state.form.elements.length ? state.form.elements[0].id : null;
+      setSelection(state.form.elements.length ? [state.form.elements[0].id] : []);
     }
     renderAll();
     markDirty();
     setStatus('отменено');
+  }
+
+  function redo() {
+    if (!future.length) {
+      setStatus('нечего повторять');
+      return;
+    }
+    history.push(JSON.stringify(state.form));
+    state.form = JSON.parse(future.pop());
+    var exists = state.form.elements.some(function (el) { return el.id === state.selected; });
+    if (!exists) {
+      setSelection(state.form.elements.length ? [state.form.elements[0].id] : []);
+    }
+    renderAll();
+    markDirty();
+    setStatus('повторено');
   }
 
   var $ = function (sel) { return document.querySelector(sel); };
@@ -351,9 +370,39 @@
     if (option && state.form) option.textContent = state.form.title + ' (' + state.slug + ')';
   }
 
+  function selectionIds() {
+    var ids = (state.selection || []).filter(function (id) {
+      return state.form && state.form.elements.some(function (el) { return el.id === id; });
+    });
+    if (!ids.length && state.selected) ids = [state.selected];
+    return ids;
+  }
+
+  function setSelection(ids) {
+    var unique = [];
+    (ids || []).forEach(function (id) {
+      if (id && unique.indexOf(id) < 0) unique.push(id);
+    });
+    state.selection = unique;
+    state.selected = unique.length ? unique[0] : null;
+    renderSelection();
+    renderInspector();
+  }
+
+  function isSelected(id) {
+    return selectionIds().indexOf(id) >= 0;
+  }
+
+  function elementById(id) {
+    if (!state.form) return null;
+    for (var i = 0; i < state.form.elements.length; i += 1) {
+      if (state.form.elements[i].id === id) return state.form.elements[i];
+    }
+    return null;
+  }
+
   function selected() {
-    if (!state.form || !state.selected) return null;
-    for (var i = 0; i < state.form.elements.length; i++) {
+    if (!state.form || !state.selected) return null;    for (var i = 0; i < state.form.elements.length; i++) {
       if (state.form.elements[i].id === state.selected) return state.form.elements[i];
     }
     return null;
@@ -499,7 +548,7 @@
       var node = document.createElement('div');
       node.className =
         'el' +
-        (el.id === state.selected ? ' sel' : '') +
+        (isSelected(el.id) ? ' sel' : '') +
         (el.hidden ? ' is-hidden-designer' : '') +
         (el.disabled ? ' is-disabled' : '');
       node.dataset.id = el.id;
@@ -516,22 +565,38 @@
     node.addEventListener('pointerdown', function (event) {
       if (event.target.classList.contains('handle')) return;
       event.preventDefault();
+
+      // Shift+клик — добавить или убрать из выделения, без перетаскивания
+      if (event.shiftKey) {
+        var ids = selectionIds().slice();
+        var at = ids.indexOf(el.id);
+        if (at >= 0) ids.splice(at, 1);
+        else ids.push(el.id);
+        setSelection(ids);
+        return;
+      }
+
+      if (selectionIds().indexOf(el.id) < 0) setSelection([el.id]);
       snapshot();
-      state.selected = el.id;
-      renderSelection();
-      renderInspector();
 
       var startX = event.clientX;
       var startY = event.clientY;
-      var originX = el.x;
-      var originY = el.y;
+      var zoom = state.zoom || 1;
       var moved = false;
       state.dragging = true;
       node.setPointerCapture(event.pointerId);
 
+      var startPositions = selectionIds().map(function (id) {
+        var item = elementById(id);
+        return { el: item, x: item.x, y: item.y };
+      });
+      var primary = startPositions.filter(function (item) { return item.el.id === el.id; })[0];
+      var originX = primary ? primary.x : el.x;
+      var originY = primary ? primary.y : el.y;
+
       function move(moveEvent) {
-        var dx = moveEvent.clientX - startX;
-        var dy = moveEvent.clientY - startY;
+        var dx = (moveEvent.clientX - startX) / zoom;
+        var dy = (moveEvent.clientY - startY) / zoom;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
         var maxX = state.form.canvas.width - el.w;
         el.x = Math.max(0, Math.min(maxX, snap(originX + dx)));
@@ -542,8 +607,25 @@
         var my = magnetY(el, el);
         if (my.delta) el.y = Math.max(0, el.y + Math.round(my.delta));
 
+        // остальные выделенные едут тем же смещением
+        var shiftX = el.x - originX;
+        var shiftY = el.y - originY;
+        startPositions.forEach(function (item) {
+          if (item.el.id === el.id) return;
+          item.el.x = Math.max(0, Math.min(state.form.canvas.width - item.el.w, item.x + shiftX));
+          item.el.y = Math.max(0, item.y + shiftY);
+        });
+
         node.style.left = el.x + 'px';
         node.style.top = el.y + 'px';
+        startPositions.forEach(function (item) {
+          if (item.el.id === el.id) return;
+          var sibling = canvas.querySelector('.el[data-id="' + item.el.id + '"]');
+          if (sibling) {
+            sibling.style.left = item.el.x + 'px';
+            sibling.style.top = item.el.y + 'px';
+          }
+        });
         showGuideX(mx.guide);
         showGuideY(my.guide);
         updateRectInputs(el);
@@ -579,8 +661,8 @@
       handle.setPointerCapture(event.pointerId);
 
       function move(moveEvent) {
-        var dx = moveEvent.clientX - startX;
-        var dy = moveEvent.clientY - startY;
+        var dx = (moveEvent.clientX - startX) / (state.zoom || 1);
+        var dy = (moveEvent.clientY - startY) / (state.zoom || 1);
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
         var maxW = state.form.canvas.width - el.x;
         var min = minSize(el);
@@ -620,8 +702,9 @@
 
   function renderSelection() {
     Array.prototype.forEach.call(canvas.children, function (node) {
-      node.classList.toggle('sel', node.dataset.id === state.selected);
+      node.classList.toggle('sel', isSelected(node.dataset.id));
     });
+    updateAlignBar();
   }
 
   function renderAll() {
@@ -725,12 +808,94 @@
     setStatus('добавлен элемент «' + id + '» · метод ' + state.slug + '.' + id);
   }
 
-  function removeSelected() {
-    var el = selected();
-    if (!el) return;
+  function updateAlignBar() {
+    var bar = $('#align-bar');
+    if (!bar) return;
+    var count = selectionIds().length;
+    bar.hidden = count < 2;
+    var label = $('#align-count');
+    if (label) label.textContent = count ? count + ' выделено' : '';
+  }
+
+  function duplicateSelection() {
+    var ids = selectionIds();
+    if (!ids.length) return;
     snapshot();
-    state.form.elements = state.form.elements.filter(function (item) { return item.id !== el.id; });
-    state.selected = state.form.elements.length ? state.form.elements[0].id : null;
+    var created = [];
+    ids.forEach(function (id) {
+      var source = elementById(id);
+      if (!source) return;
+      var copy = JSON.parse(JSON.stringify(source));
+      var base = id + '_copy';
+      var next = base;
+      var n = 2;
+      while (elementById(next)) {
+        next = base + n;
+        n += 1;
+      }
+      if (next.length > 31) next = next.slice(0, 31);
+      while (elementById(next)) next = next.slice(0, 30) + n++;
+      copy.id = next;
+      copy.x = Math.max(0, Math.min(state.form.canvas.width - copy.w, copy.x + 10));
+      copy.y = copy.y + 10;
+      state.form.elements.push(copy);
+      created.push(next);
+    });
+    setSelection(created);
+    renderCanvas();
+    renderInspector();
+    markDirty();
+    setStatus(created.length ? 'скопировано: ' + created.join(', ') : 'нечего копировать');
+  }
+
+  function alignSelection(mode) {
+    var ids = selectionIds();
+    if (ids.length < 2) return;
+    var items = ids.map(elementById).filter(Boolean);
+    snapshot();
+    var minX = Math.min.apply(null, items.map(function (item) { return item.x; }));
+    var maxX = Math.max.apply(null, items.map(function (item) { return item.x + item.w; }));
+    var minY = Math.min.apply(null, items.map(function (item) { return item.y; }));
+    var maxY = Math.max.apply(null, items.map(function (item) { return item.y + item.h; }));
+    var midX = Math.round(items.reduce(function (sum, item) { return sum + item.x + item.w / 2; }, 0) / items.length);
+    var midY = Math.round(items.reduce(function (sum, item) { return sum + item.y + item.h / 2; }, 0) / items.length);
+
+    items.forEach(function (item) {
+      if (mode === 'left') item.x = minX;
+      else if (mode === 'right') item.x = Math.max(0, maxX - item.w);
+      else if (mode === 'center') item.x = Math.max(0, Math.min(state.form.canvas.width - item.w, midX - Math.round(item.w / 2)));
+      else if (mode === 'top') item.y = minY;
+      else if (mode === 'bottom') item.y = Math.max(0, maxY - item.h);
+      else if (mode === 'middle') item.y = Math.max(0, midY - Math.round(item.h / 2));
+    });
+    renderCanvas();
+    markDirty();
+    var names = { left: 'левому краю', right: 'правому краю', center: 'центру', top: 'верху', bottom: 'низу', middle: 'середине' };
+    setStatus('выровнено по ' + (names[mode] || mode));
+  }
+
+  function setZoom(value) {
+    var zoom = Math.min(1.5, Math.max(0.5, Math.round(value * 10) / 10));
+    state.zoom = zoom;
+    canvas.style.transform = 'scale(' + zoom + ')';
+    canvas.style.transformOrigin = 'top left';
+    var label = $('#zoom-value');
+    if (label) label.textContent = Math.round(zoom * 100) + '%';
+    try {
+      localStorage.setItem('ps.zoom', String(zoom));
+    } catch (err) {
+      /* приватный режим — не беда */
+    }
+  }
+
+  function removeSelected() {
+    var ids = selectionIds();
+    if (!ids.length) return;
+    snapshot();
+    state.form.elements = state.form.elements.filter(function (item) {
+      return ids.indexOf(item.id) < 0;
+    });
+    setSelection(state.form.elements.length ? [state.form.elements[0].id] : []);
     renderCanvas();
     renderInspector();
     markDirty();
@@ -1885,19 +2050,48 @@
   });
 
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Delete' && state.selected && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    var typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (event.key === 'Delete' && state.selected && !typing) {
       removeSelected();
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !typing) {
       event.preventDefault();
-      undo();
+      if (event.shiftKey) redo();
+      else undo();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y' && !typing) {
+      event.preventDefault();
+      redo();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && !typing) {
+      event.preventDefault();
+      duplicateSelection();
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       save();
     }
   });
+
+  $('#undo').addEventListener('click', undo);
+  $('#redo').addEventListener('click', redo);
+  $('#zoom-in').addEventListener('click', function () {
+    setZoom((state.zoom || 1) + 0.1);
+  });
+  $('#zoom-out').addEventListener('click', function () {
+    setZoom((state.zoom || 1) - 0.1);
+  });
+  $('#align-bar').addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-align]');
+    if (button) alignSelection(button.getAttribute('data-align'));
+  });
+
+  try {
+    var savedZoom = parseFloat(localStorage.getItem('ps.zoom') || '1');
+    if (savedZoom >= 0.5 && savedZoom <= 1.5) setZoom(savedZoom);
+  } catch (err) {
+    /* приватный режим — останется 100% */
+  }
 
   window.addEventListener('beforeunload', function (event) {
     if (state.dirty) {

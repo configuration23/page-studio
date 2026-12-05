@@ -132,6 +132,13 @@ export function renderAdmin(): string {
   <button class="btn" id="page-settings" title="настройки страницы">Настройки</button>
   <button class="btn" id="integration-open" title="методы страницы: запросы, сниппеты, заготовки">Методы</button>
   <button class="btn" id="save">Сохранить</button>
+  <button class="btn" id="undo" title="отменить (Ctrl+Z)">↶</button>
+  <button class="btn" id="redo" title="повторить (Ctrl+Shift+Z)">↷</button>
+  <span class="zoom-controls">
+    <button class="btn" id="zoom-out" title="уменьшить">−</button>
+    <span id="zoom-value">100%</span>
+    <button class="btn" id="zoom-in" title="увеличить">+</button>
+  </span>
   <button class="btn primary" id="publish">Опубликовать</button>
   <span id="draft-badge" class="draft-badge" hidden>черновик</span>
   <span id="dirty-badge" class="dirty-badge" hidden>не сохранено</span>
@@ -153,6 +160,16 @@ export function renderAdmin(): string {
     <div class="muted">Клик — элемент появляется на канвасе. Имя элемента станет именем метода.</div>
   </aside>
   <section id="stage">
+    <div id="align-bar" hidden>
+      <span class="muted">выравнять:</span>
+      <button class="btn" data-align="left" title="по левому краю">⇤</button>
+      <button class="btn" data-align="center" title="по центру">⇔</button>
+      <button class="btn" data-align="right" title="по правому краю">⇥</button>
+      <button class="btn" data-align="top" title="по верху">⤒</button>
+      <button class="btn" data-align="middle" title="по середине">⇕</button>
+      <button class="btn" data-align="bottom" title="по низу">⤓</button>
+      <span id="align-count" class="muted"></span>
+    </div>
     <div id="canvas"></div>
   </section>
   <aside class="panel right" id="inspector"></aside>
