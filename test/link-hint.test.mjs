@@ -28,6 +28,12 @@ test('адрес ссылки: только http(s) или путь от кор�
   assert.equal(formSchema.safeParse({ ...base, link: 'javascript:alert(1)', elements: [element('/pages')] }).success, false);
 });
 
+test('пустая страница допустима и показывает заглушку', () => {
+  const form = formSchema.parse({ slug: 'e', title: 'E', canvas: { width: 960 }, elements: [] });
+  const html = renderPage(form, {}, {}, {});
+  assert.ok(html.includes('Страница пуста'));
+});
+
 test('страница рисует ссылку и подсказку', () => {
   const form = formSchema.parse({
     slug: 'l',

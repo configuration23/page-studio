@@ -344,3 +344,4 @@ a.img-open { color: inherit; }
 .chart .today { stroke: #f85149; stroke-width: 1.5; stroke-dasharray: 3 3; }
 .chart .milestone path { fill: #d29922; }
 .chart-empty { padding: 18px; color: #6b7787; font-size: 13px; text-align: center; }
+.page-empty { display: grid; place-items: center; height: 100%; color: #8b949e; font: 14px "Segoe UI", system-ui, sans-serif; }

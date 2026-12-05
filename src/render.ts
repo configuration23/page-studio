@@ -520,6 +520,11 @@ export function renderPage(
       renderElement(el, values[el.id], galleries[el.id] ?? [], options.ui, options.comboOptions?.[el.id]),
     )
     .join('\n      ');
+  // пустая страница — это нормально: показываем, что смотреть нечего, а не пустой блок
+  const emptyPage =
+    form.elements.length === 0
+      ? '<div class="page-empty">Страница пуста</div>'
+      : '';
 
   const nav = (options.nav ?? [])
     .map((item) => `<a class="navlink" href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a>`)
@@ -550,7 +555,7 @@ ${CSS}
   </header>
   <div class="stage">
     <div class="canvas" style="width:${width}px;height:${height}px">
-      ${elements}
+      ${emptyPage}${elements}
     </div>
   </div>
   ${footer ? `<div class="foot">${escapeHtml(footer)}</div>` : ''}

@@ -353,7 +353,30 @@
   function markDirty() {
     state.dirty = true;
     syncDirty();
-    setStatus('есть несохранённые правки');
+  }
+
+  /** Время последнего сохранения/публикации — вместо повторения «не сохранено». */
+  function renderSavedAt() {
+    var node = $('#saved-at');
+    if (!node) return;
+    if (!state.savedAt) {
+      node.textContent = '—';
+      return;
+    }
+    var date = new Date(state.savedAt);
+    node.textContent = Number.isNaN(date.getTime())
+      ? '—'
+      : 'сохранено ' + date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function noteSaved() {
+    state.savedAt = new Date().toISOString();
+    try {
+      localStorage.setItem('ps.saved.' + state.slug, state.savedAt);
+    } catch (err) {
+      /* приватный режим — просто не запомним */
+    }
+    renderSavedAt();
   }
 
   /** Заметная пометка «не сохранено» рядом со статусом. */
@@ -454,20 +477,55 @@
     });
   }
 
+  /** Автомасштаб: вписываем канвас в окно, но не мельче 50 % — дальше прокрутка. */
+  function autoZoom() {
+    if (!state.form) return;
+    var stage = $('#stage');
+    if (!stage) return;
+    var available = stage.clientWidth - 56;
+    var fit = available / state.form.canvas.width;
+    var zoom = Math.max(0.5, Math.min(1, fit));
+    state.manualZoom = false;
+    setZoom(Math.floor(zoom * 10) / 10);
+  }
+
+  /** Плашка «страница-ссылка» над канвасом. */
+  function updateLinkNote() {
+    var note = $('#page-link-note');
+    if (!note) return;
+    if (state.form && state.form.link) {
+      note.hidden = false;
+      note.textContent = 'Страница работает как редирект: /p/' + state.slug + ' → ' + state.form.link;
+    } else {
+      note.hidden = true;
+    }
+  }
+
   function loadForm(slug) {
     return api('/api/v1/admin/forms/' + slug).then(function (data) {
       state.slug = slug;
       rememberPage(slug);
       state.form = data.form;
+      state.selection = data.form.elements.length ? [data.form.elements[0].id] : [];
       state.selected = data.form.elements.length ? data.form.elements[0].id : null;
+      state.savedAt = null;
+      try {
+        state.savedAt = localStorage.getItem('ps.saved.' + slug) || null;
+      } catch (err) {
+        /* приватный режим */
+      }
+      renderSavedAt();
       state.dirty = false;
       syncDirty();
       state.hasDraft = Boolean(data.hasDraft);
       history.length = 0;
+      future.length = 0;
       openLink.href = '/p/' + slug;
       previewLink.href = '/p/' + slug + '?draft=1';
       renderAll();
       syncDraft();
+      updateLinkNote();
+      autoZoom();
       setStatus(
         state.hasDraft
           ? 'черновик отличается от опубликованной страницы'
@@ -576,7 +634,13 @@
         return;
       }
 
-      if (selectionIds().indexOf(el.id) < 0) setSelection([el.id]);
+      if (selectionIds().indexOf(el.id) < 0) {
+        setSelection([el.id]);
+      } else {
+        // уже выделен: показываем его свойства, выделение группы не рушим
+        state.selected = el.id;
+        renderInspector();
+      }
       snapshot();
 
       var startX = event.clientX;
@@ -874,11 +938,12 @@
     setStatus('выровнено по ' + (names[mode] || mode));
   }
 
-  function setZoom(value) {
+  function setZoom(value, manual) {
     var zoom = Math.min(1.5, Math.max(0.5, Math.round(value * 10) / 10));
     state.zoom = zoom;
-    canvas.style.transform = 'scale(' + zoom + ')';
-    canvas.style.transformOrigin = 'top left';
+    if (manual) state.manualZoom = true;
+    // zoom меняет и вид, и место в раскладке — тогда не появляется лишняя прокрутка
+    canvas.style.zoom = String(zoom);
     var label = $('#zoom-value');
     if (label) label.textContent = Math.round(zoom * 100) + '%';
     try {
@@ -1145,6 +1210,7 @@
         history.length = 0;
         syncDraft();
         syncOption();
+        noteSaved();
         setStatus('сохранено в черновик · ' + new Date().toLocaleTimeString(), 'ok');
       })
       .catch(function (err) {
@@ -1167,6 +1233,7 @@
         state.hasDraft = false;
         syncDraft();
         syncOption();
+        noteSaved();
         setStatus('опубликовано · ' + new Date().toLocaleTimeString(), 'ok');
       })
       .catch(function (err) {
@@ -1223,6 +1290,12 @@
     $('#page-access-hint').textContent = accessHintText();
   });
 
+  $('#page-redirect').addEventListener('change', function () {
+    var on = $('#page-redirect').checked;
+    $('#page-link').disabled = !on;
+    if (on) $('#page-link').focus();
+  });
+
   $('#page-settings').addEventListener('click', function () {
     if (!state.form) return;
     $('#page-title').value = state.form.title || '';
@@ -1232,6 +1305,8 @@
     $('#page-hidden').checked = Boolean(state.form.hidden);
     $('#page-access').value = (state.form.access || []).join(', ');
     $('#page-link').value = state.form.link || '';
+    $('#page-redirect').checked = Boolean(state.form.link);
+    $('#page-link').disabled = !state.form.link;
     $('#page-access-hint').textContent = accessHintText();
     pageModal.hidden = false;
     $('#page-title').focus();
@@ -1274,7 +1349,12 @@
     state.form.hidden = $('#page-hidden').checked;
     state.form.access = access;
     var pageLink = $('#page-link').value.trim();
-    if (pageLink) state.form.link = pageLink;
+    var redirect = $('#page-redirect').checked;
+    if (redirect && !pageLink) {
+      setStatus('для редиректа нужен адрес', 'err');
+      return;
+    }
+    if (redirect) state.form.link = pageLink;
     else delete state.form.link;
 
     // после смены ширины элементы не должны вылезать за канвас
@@ -1287,6 +1367,7 @@
     pageModal.hidden = true;
     renderCanvas();
     renderInspector();
+    updateLinkNote();
     setStatus('настройки страницы изменены — нажмите «Сохранить»');
   });
 
@@ -1928,9 +2009,7 @@
 
   canvas.addEventListener('pointerdown', function (event) {
     if (event.target === canvas) {
-      state.selected = null;
-      renderSelection();
-      renderInspector();
+      setSelection([]);
     }
   });
 
@@ -2076,10 +2155,18 @@
   $('#undo').addEventListener('click', undo);
   $('#redo').addEventListener('click', redo);
   $('#zoom-in').addEventListener('click', function () {
-    setZoom((state.zoom || 1) + 0.1);
+    setZoom((state.zoom || 1) + 0.1, true);
   });
   $('#zoom-out').addEventListener('click', function () {
-    setZoom((state.zoom || 1) - 0.1);
+    setZoom((state.zoom || 1) - 0.1, true);
+  });
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      if (!state.manualZoom) autoZoom();
+    }, 200);
   });
   $('#align-bar').addEventListener('click', function (event) {
     var button = event.target.closest('button[data-align]');

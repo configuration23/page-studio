@@ -131,7 +131,6 @@ export function renderAdmin(): string {
   <button class="btn" id="new-page" title="создать страницу">+ Страница</button>
   <button class="btn" id="page-settings" title="настройки страницы">Настройки</button>
   <button class="btn" id="integration-open" title="методы страницы: запросы, сниппеты, заготовки">Методы</button>
-  <button class="btn" id="save">Сохранить</button>
   <button class="btn" id="undo" title="отменить (Ctrl+Z)">↶</button>
   <button class="btn" id="redo" title="повторить (Ctrl+Shift+Z)">↷</button>
   <span class="zoom-controls">
@@ -139,9 +138,6 @@ export function renderAdmin(): string {
     <span id="zoom-value">100%</span>
     <button class="btn" id="zoom-in" title="увеличить">+</button>
   </span>
-  <button class="btn primary" id="publish">Опубликовать</button>
-  <span id="draft-badge" class="draft-badge" hidden>черновик</span>
-  <span id="dirty-badge" class="dirty-badge" hidden>не сохранено</span>
   <a class="btn" id="preview" target="_blank" rel="noopener">Предпросмотр</a>
   <a class="btn" id="open" target="_blank" rel="noopener">Открыть</a>
   <span class="spacer"></span>
@@ -150,7 +146,6 @@ export function renderAdmin(): string {
   <button class="toplink" id="tokens-open">Токены</button>
   <a class="toplink" href="/admin/settings">Настройки портала</a>
   <a class="toplink" href="/admin/help" target="_blank" rel="noopener">Справка</a>
-  <span id="status"></span>
   <a class="btn" href="/admin/logout" title="выйти из админки">Выйти</a>
 </header>
 <main>
@@ -160,6 +155,7 @@ export function renderAdmin(): string {
     <div class="muted">Клик — элемент появляется на канвасе. Имя элемента станет именем метода.</div>
   </aside>
   <section id="stage">
+    <div id="page-link-note" class="page-link-note" hidden></div>
     <div id="align-bar" hidden>
       <span class="muted">выравнять:</span>
       <button class="btn" data-align="left" title="по левому краю">⇤</button>
@@ -174,6 +170,15 @@ export function renderAdmin(): string {
   </section>
   <aside class="panel right" id="inspector"></aside>
 </main>
+<footer id="editor-footer">
+  <button class="btn primary" id="publish">Опубликовать</button>
+  <button class="btn" id="save">Сохранить</button>
+  <span id="draft-badge" class="draft-badge" hidden>черновик</span>
+  <span id="dirty-badge" class="dirty-badge" hidden>не сохранено</span>
+  <span class="spacer"></span>
+  <span id="saved-at" class="muted">—</span>
+  <span id="status"></span>
+</footer>
 <div class="modal" id="modal" hidden>
   <div class="modal-box">
     <h3>Новая страница</h3>
@@ -198,8 +203,9 @@ export function renderAdmin(): string {
         <label>Ширина канваса, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
         <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="по содержимому"></label>
         <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная: элемент ниже границы подсвечивается на канвасе.</p>
-        <label>Адрес ссылки<input id="page-link" autocomplete="off" placeholder="https://… или /pages; пусто — обычная страница"></label>
-        <p class="modal-hint">Если адрес задан, страница становится ссылкой: плашка в списке ведёт туда, а <code>/p/&lt;slug&gt;</code> перенаправляет. Доступ и скрытость работают как обычно.</p>
+        <label class="check-row"><input type="checkbox" id="page-redirect"> редирект на другой ресурс</label>
+        <label>Адрес ссылки<input id="page-link" autocomplete="off" placeholder="https://… или /pages" disabled></label>
+        <p class="modal-hint">Включите «редирект» — адрес станет активным. Плашка в списке будет вести туда, а <code>/p/&lt;slug&gt;</code> перенаправит. Страница может быть пустой: сохранится, но ничего не покажет.</p>
       </section>
       <section>
         <h4>Доступ</h4>

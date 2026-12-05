@@ -118,7 +118,7 @@ export const formSchema = z
         height: z.number().int().min(200).max(8000).optional(),
       })
       .default({ width: 960 }),
-    elements: z.array(elementSchema).min(1).max(40),
+    elements: z.array(elementSchema).max(40),
     /** Старые имена элементов: `{ "prompt": "text" }` — метод жив, пока алиас жив. */
     aliases: z.record(z.string(), z.string()).default({}),
   })
