@@ -19,20 +19,22 @@ body {
   color: var(--text);
   font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
   display: grid;
-  grid-template-rows: 52px 1fr 46px;
+  grid-template-rows: auto 1fr 46px;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 6px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-header .brand { font-weight: 700; letter-spacing: -0.01em; }
+header .brand { font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 header .brand span { color: var(--muted); font-weight: 400; }
 header .spacer { flex: 1; }
 
@@ -172,9 +174,7 @@ main {
 #stage {
   overflow: auto;
   padding: 28px;
-  display: flex;
-  justify-content: flex-start;
-  align-items: flex-start;
+  display: block;
   background:
     radial-gradient(circle at 50% 0, #141a25, var(--bg) 60%);
 }
@@ -486,5 +486,7 @@ main {
 #editor-footer #status.err { color: var(--err); }
 #stage { overflow: auto; min-width: 0; }
 /* плашка «страница-ссылка» */
-.page-link-note { margin: 0 auto 10px; width: max-content; max-width: 760px; padding: 6px 12px;
-  border-radius: 8px; background: #1d2a44; border: 1px solid #2f4a7a; color: #9cc0ff; font-size: 12px; }
+.page-link-note { display: flex; align-items: center; justify-content: center; height: 30px; margin: 0 auto 10px;
+  max-width: 760px; padding: 0 12px; border-radius: 8px; background: #1d2a44; border: 1px solid #2f4a7a;
+  color: #9cc0ff; font-size: 12px; }
+.page-link-note.is-empty { visibility: hidden; }

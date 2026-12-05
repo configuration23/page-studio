@@ -493,12 +493,9 @@
   function updateLinkNote() {
     var note = $('#page-link-note');
     if (!note) return;
-    if (state.form && state.form.link) {
-      note.hidden = false;
-      note.textContent = 'Страница работает как редирект: /p/' + state.slug + ' → ' + state.form.link;
-    } else {
-      note.hidden = true;
-    }
+    var link = state.form && state.form.link;
+    note.classList.toggle('is-empty', !link);
+    note.textContent = link ? 'Страница работает как редирект: /p/' + state.slug + ' → ' + link : '';
   }
 
   function loadForm(slug) {
@@ -624,8 +621,8 @@
       if (event.target.classList.contains('handle')) return;
       event.preventDefault();
 
-      // Shift+клик — добавить или убрать из выделения, без перетаскивания
-      if (event.shiftKey) {
+      // Shift+клик или Ctrl+клик — добавить или убрать из выделения, без перетаскивания
+      if (event.shiftKey || event.ctrlKey || event.metaKey) {
         var ids = selectionIds().slice();
         var at = ids.indexOf(el.id);
         if (at >= 0) ids.splice(at, 1);

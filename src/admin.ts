@@ -138,8 +138,6 @@ export function renderAdmin(): string {
     <span id="zoom-value">100%</span>
     <button class="btn" id="zoom-in" title="увеличить">+</button>
   </span>
-  <a class="btn" id="preview" target="_blank" rel="noopener">Предпросмотр</a>
-  <a class="btn" id="open" target="_blank" rel="noopener">Открыть</a>
   <span class="spacer"></span>
   <a class="toplink" href="/admin/users">Пользователи</a>
   <button class="toplink" id="targets-open">Цели</button>
@@ -155,7 +153,7 @@ export function renderAdmin(): string {
     <div class="muted">Клик — элемент появляется на канвасе. Имя элемента станет именем метода.</div>
   </aside>
   <section id="stage">
-    <div id="page-link-note" class="page-link-note" hidden></div>
+    <div id="page-link-note" class="page-link-note is-empty"></div>
     <div id="align-bar" hidden>
       <span class="muted">выравнять:</span>
       <button class="btn" data-align="left" title="по левому краю">⇤</button>
@@ -173,6 +171,8 @@ export function renderAdmin(): string {
 <footer id="editor-footer">
   <button class="btn primary" id="publish">Опубликовать</button>
   <button class="btn" id="save">Сохранить</button>
+  <a class="btn" id="preview" target="_blank" rel="noopener">Предпросмотр</a>
+  <a class="btn" id="open" target="_blank" rel="noopener">Открыть</a>
   <span id="draft-badge" class="draft-badge" hidden>черновик</span>
   <span id="dirty-badge" class="dirty-badge" hidden>не сохранено</span>
   <span class="spacer"></span>
