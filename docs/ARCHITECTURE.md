@@ -96,6 +96,12 @@ POST /api/v1/echo                          эхо-приёмник: сохран
 GET  /api/v1/admin/echo/<slug>             последние payload'ы для страницы
 GET  /api/v1/admin/log?page=&errors=1      журнал для «Методов»: фильтр по странице
 GET  /api/v1/admin/mock                    мок-бэкенд: адрес и доступность
+GET  /setup                                мастер первичной настройки
+GET  /admin/users                          экран пользователей
+GET  /api/v1/admin/users                   список, создание, правка, удаление людей
+GET  /admin/settings                       общие настройки портала
+GET  /api/v1/admin/settings                настройки: чтение и запись
+GET  /api/v1/forms/<slug>/elements/<id>/html  разметка одного элемента (для SSE)
 GET  /api/v1/admin/export                  выгрузка: страницы, настройки, цели, люди
 GET  /api/v1/admin/snapshots               список снимков в data/backups
 POST /api/v1/admin/snapshots               сделать снимок

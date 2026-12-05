@@ -330,9 +330,22 @@
     return Math.round(value / SNAP) * SNAP;
   }
 
+  var statusTimer = null;
+
+  /** Мигающие сообщения гаснут сами; ошибки остаются, пока не случится что-то новое. */
   function setStatus(text, kind) {
     status.textContent = text;
     status.className = kind || '';
+    if (statusTimer) {
+      clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+    if (text && kind !== 'err') {
+      statusTimer = setTimeout(function () {
+        status.textContent = '';
+        status.className = '';
+      }, 6000);
+    }
   }
 
   function api(path, options) {
@@ -522,6 +535,7 @@
       renderAll();
       syncDraft();
       updateLinkNote();
+      setStatus('');
       var savedZoom = readZoomCookie();
       if (savedZoom !== null) {
         state.manualZoom = true;
@@ -529,11 +543,6 @@
       } else {
         autoZoom();
       }
-      setStatus(
-        state.hasDraft
-          ? 'черновик отличается от опубликованной страницы'
-          : 'загружено: ' + slug + ' · элементов ' + state.form.elements.length
-      );
     });
   }
 
@@ -2205,9 +2214,6 @@
     });
   loadTargets()
     .then(loadForms)
-    .then(function () {
-      setStatus('готово');
-    })
     .catch(function (err) {
       setStatus('не загрузилось: ' + err.message, 'err');
     });
