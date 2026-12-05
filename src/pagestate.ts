@@ -82,4 +82,18 @@ export class PageStateStore {
     delete this.data[slug];
     this.save();
   }
+
+  /** Всё состояние — для экспорта и снимков. */
+  all(): Record<string, Record_> {
+    return JSON.parse(JSON.stringify(this.data)) as Record<string, Record_>;
+  }
+
+  /** Замена целиком при импорте. */
+  replaceAll(data: Record<string, Record_>): void {
+    this.data = {};
+    for (const [slug, record] of Object.entries(data ?? {})) {
+      if (record && typeof record === 'object') this.data[slug] = record;
+    }
+    this.save();
+  }
 }

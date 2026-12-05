@@ -27,6 +27,7 @@ import { SESSION_TTL_SECONDS } from './auth.js';
 import { UserStore, normalizeLogin, type User } from './users.js';
 import { SessionStore } from './sessions.js';
 import { LoginBackoff, DEFAULT_BACKOFF } from './backoff.js';
+import { SnapshotStore, type Snapshot } from './snapshot.js';
 import { TokenStore } from './tokens.js';
 import { EVENTS_OF, VALUE_KINDS, elementById, formSchema, methodsOf, resolveElement, type Element, type Form } from './model.js';
 
@@ -1380,6 +1381,167 @@ function settingsView() {
     sessions: sessions.count(),
   };
 }
+
+/** Снимки состояния: страховка перед импортом и мастером. */
+const snapshots = new SnapshotStore(config.dataDir);
+
+/** Всё, что можно сохранить и перенести: страницы, настройки, цели, люди, списки. */
+function buildSnapshot(): Omit<Snapshot, 'createdAt'> {
+  const allPages = new Set<string>([...forms.keys(), ...drafts.keys()]);
+  return {
+    app: 'page-studio',
+    version: 1,
+    pages: [...allPages].map((slug) => {
+      const published = forms.get(slug);
+      const draft = drafts.get(slug);
+      return {
+        slug,
+        published: published ? compactForm(published) : undefined,
+        draft: draft ? compactForm(draft) : undefined,
+      };
+    }),
+    settings: settings.get(),
+    targets: Object.fromEntries(targets.list().map((target) => [target.name, target.url])),
+    users: users.list(),
+    combos: combos.all(),
+    pageState: pageStates.all(),
+  };
+}
+
+/** Проверка и при необходимости применение снимка. */
+function importSnapshot(raw: unknown, apply: boolean) {
+  if (!raw || typeof raw !== 'object') throw new HttpError(400, 'ожидал JSON-снимок');
+  const snapshot = raw as Snapshot;
+  if (snapshot.app !== 'page-studio') throw new HttpError(400, 'это не снимок page-studio');
+
+  const errors: string[] = [];
+  const pages: Array<{ slug: string; published?: Form; draft?: Form }> = [];
+  for (const page of Array.isArray(snapshot.pages) ? snapshot.pages : []) {
+    const slug = String((page as { slug?: unknown })?.slug ?? '');
+    if (!/^[a-z][a-z0-9-]{0,40}$/.test(slug)) {
+      errors.push(`страница «${slug}»: недопустимый адрес`);
+      continue;
+    }
+    for (const kind of ['published', 'draft'] as const) {
+      const data = (page as Record<string, unknown>)[kind];
+      if (!data) continue;
+      const parsed = formSchema.safeParse(data);
+      if (!parsed.success) {
+        errors.push(`${slug}.${kind}: ${parsed.error.issues[0]?.message ?? 'не прошла схему'}`);
+        continue;
+      }
+      if (parsed.data.slug !== slug) {
+        errors.push(`${slug}.${kind}: внутри другой slug «${parsed.data.slug}»`);
+        continue;
+      }
+      const entry = pages.find((item) => item.slug === slug) ?? { slug };
+      entry[kind] = parsed.data;
+      if (!pages.includes(entry)) pages.push(entry);
+    }
+  }
+
+  const report = {
+    pages: pages.map((page) => page.slug),
+    errors,
+    settings: Boolean(snapshot.settings),
+    targets: Object.keys(snapshot.targets ?? {}).length,
+    combos: Object.keys(snapshot.combos ?? {}).length,
+    users: Array.isArray(snapshot.users) ? snapshot.users.length : 0,
+  };
+
+  if (!apply) return { applied: false, report };
+  if (errors.length > 0) {
+    throw new HttpError(400, `снимок с ошибками: ${errors.slice(0, 3).join('; ')}`);
+  }
+
+  // сначала страховка: даже неудачный импорт не должен съесть текущее
+  const backup = snapshots.create(buildSnapshot(), 'перед импортом');
+
+  for (const page of pages) {
+    if (page.published) {
+      writeFileSync(
+        join(config.formsDir, `${page.slug}.yaml`),
+        YAML.stringify(compactForm(page.published)),
+        'utf8',
+      );
+    }
+    if (page.draft) {
+      writeFileSync(draftFile(config.formsDir, page.slug), YAML.stringify(compactForm(page.draft)), 'utf8');
+    }
+  }
+
+  const reloaded = loadForms(config.formsDir);
+  forms.clear();
+  for (const [slug, form] of reloaded) forms.set(slug, form);
+  const reloadedDrafts = loadForms(config.formsDir, { drafts: true });
+  drafts.clear();
+  for (const [slug, form] of reloadedDrafts) drafts.set(slug, form);
+
+  const data = snapshot.settings as Partial<NonNullable<ReturnType<typeof settings.get>>> | undefined;
+  if (data) {
+    if (typeof data.defaultPage === 'string') settings.setDefaultPage(data.defaultPage);
+    if (data.listView) settings.setListView(data.listView);
+    if (typeof data.indexTitle === 'string' || typeof data.indexLead === 'string') {
+      settings.setIndexText(String(data.indexTitle ?? ''), String(data.indexLead ?? ''));
+    }
+    if (typeof data.staleMinutes === 'number') settings.setStaleMinutes(data.staleMinutes);
+    if (typeof data.envAdmin === 'boolean') settings.setEnvAdmin(data.envAdmin);
+    if (data.backoff) settings.setBackoff(data.backoff);
+    if (data.ldap) settings.setLdap(data.ldap);
+  }
+
+  const nextTargets = snapshot.targets ?? {};
+  for (const target of targets.list()) {
+    if (!(target.name in nextTargets)) targets.remove(target.name);
+  }
+  for (const [name, url] of Object.entries(nextTargets)) targets.set(name, String(url));
+
+  combos.replaceAll(snapshot.combos ?? {});
+  pageStates.replaceAll((snapshot.pageState ?? {}) as Parameters<typeof pageStates.replaceAll>[0]);
+
+  log.add({
+    kind: 'value',
+    page: 'admin',
+    name: 'admin.import',
+    ok: true,
+    note: `страниц ${pages.length}, снимок ${backup}`,
+  });
+
+  return { applied: true, backup, report };
+}
+
+app.get('/api/v1/admin/export', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const body = { ...buildSnapshot(), createdAt: new Date().toISOString() };
+  return reply
+    .header('content-disposition', 'attachment; filename="page-studio-export.json"')
+    .type('application/json; charset=utf-8')
+    .send(JSON.stringify(body, null, 2));
+});
+
+app.get('/api/v1/admin/snapshots', async (req, reply) => {
+  requireAdminApi(req, reply);
+  return { snapshots: snapshots.list() };
+});
+
+app.post('/api/v1/admin/snapshots', async (req, reply) => {
+  requireAdminApi(req, reply);
+  const body = (req.body ?? {}) as { note?: unknown };
+  const note = typeof body.note === 'string' ? body.note.slice(0, 120) : 'вручную';
+  const name = snapshots.create(buildSnapshot(), note);
+  log.add({ kind: 'value', page: 'admin', name: 'admin.snapshot', ok: true, note: name });
+  return reply.code(201).send({ name });
+});
+
+app.post(
+  '/api/v1/admin/import',
+  { bodyLimit: 10 * 1024 * 1024 },
+  async (req, reply) => {
+    requireAdminApi(req, reply);
+    const dry = String((req.query as { dry?: string }).dry ?? '') === '1';
+    return importSnapshot(req.body, !dry);
+  },
+);
 
 app.get('/api/v1/admin/settings', async (req, reply) => {
   requireAdminApi(req, reply);

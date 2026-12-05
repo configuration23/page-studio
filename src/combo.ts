@@ -65,6 +65,20 @@ export class ComboOptionsStore {
     }
     if (changed) this.save();
   }
+
+  /** Все списки — для экспорта и снимков. */
+  all(): Record<string, string[]> {
+    return JSON.parse(JSON.stringify(this.data)) as Record<string, string[]>;
+  }
+
+  /** Замена целиком при импорте. */
+  replaceAll(data: Record<string, string[]>): void {
+    this.data = {};
+    for (const [key, value] of Object.entries(data ?? {})) {
+      if (Array.isArray(value)) this.data[key] = value.map(String);
+    }
+    this.save();
+  }
 }
 
 /** Проверка присланного списка: строки, без пустых и повторов, с лимитами. */

@@ -507,6 +507,39 @@ async function main() {
 
     const log = await api('/api/v1/log', { headers: auth });
     check('журнал пишет вызовы', Array.isArray(log.body.entries) && log.body.entries.length > 0);
+    // --- экспорт, снимки и импорт ---------------------------------------------
+    const exportRes = await fetch(`${BASE}/api/v1/admin/export`, { headers: { cookie: session } });
+    const exported = await exportRes.json().catch(() => ({}));
+    check(
+      'экспорт отдаёт страницы и настройки',
+      exportRes.ok && exported.app === 'page-studio' && (exported.pages ?? []).some((page) => page.slug === PAGE),
+      `код ${exportRes.status}`,
+    );
+
+    const snapshotCreated = await fetch(`${BASE}/api/v1/admin/snapshots`, {
+      method: 'POST',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ note: 'смоук' }),
+    });
+    const snapshotBody = await snapshotCreated.json().catch(() => ({}));
+    check('снимок создаётся', snapshotCreated.status === 201 && Boolean(snapshotBody.name));
+
+    const snapshotsList = await fetch(`${BASE}/api/v1/admin/snapshots`, { headers: { cookie: session } });
+    const snapshotsBody = await snapshotsList.json().catch(() => ({}));
+    check('снимки видны в списке', (snapshotsBody.snapshots ?? []).length > 0);
+
+    const dryRun = await fetch(`${BASE}/api/v1/admin/import?dry=1`, {
+      method: 'POST',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify(exported),
+    });
+    const dryBody = await dryRun.json().catch(() => ({}));
+    check(
+      'проверка импорта проходит без ошибок',
+      dryRun.ok && dryBody.applied === false && (dryBody.report?.errors ?? []).length === 0,
+      JSON.stringify(dryBody.report?.errors ?? []),
+    );
+
     // --- пользователи, вход и доступ -------------------------------------------
     const memberName = `smoke-${randomBytes(3).toString('hex')}`;
     const outsiderName = `smoke-${randomBytes(3).toString('hex')}`;

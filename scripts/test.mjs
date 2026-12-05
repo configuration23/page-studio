@@ -9,3 +9,4 @@ import '../test/health.test.mjs';
 import '../test/markup.test.mjs';
 import '../test/users.test.mjs';
 import '../test/access.test.mjs';
+import '../test/snapshot.test.mjs';

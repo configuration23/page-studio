@@ -52,6 +52,12 @@ export function renderSettingsPage(options: {
   .stats { display: flex; gap: 18px; font-size: 13px; color: #8b949e; margin: 0 0 16px; }
   .stage { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #1b2432;
     border: 1px solid #2b3749; font-size: 11px; color: #9fb2c8; margin-left: 8px; }
+  .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  #import-file { width: auto; padding: 6px; font-size: 12px; }
+  .import-report { margin: 10px 0 0; padding: 10px 12px; border: 1px solid #232c3b; border-radius: 8px;
+    background: #0b0e13; color: #9fb2c8; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+  .snapshot-list { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+  .snapshot-list li { padding: 2px 0; }
 </style>
 </head>
 <body>
@@ -119,6 +125,24 @@ export function renderSettingsPage(options: {
     </div>
   </section>
 
+  <section>
+    <h2>Обслуживание</h2>
+    <p class="hint">Экспорт и снимок — JSON без картинок: страницы, настройки, цели, пользователи, списки.
+    Пользователи и API-токены при импорте не перезаписываются: иначе можно остаться без входа.
+    Перед импортом портал сам делает снимок текущего состояния.</p>
+    <div class="row-actions">
+      <a class="btn" href="/api/v1/admin/export">скачать экспорт</a>
+      <button class="btn" id="snapshot">сделать снимок</button>
+    </div>
+    <div id="snapshots" class="hint"></div>
+    <div class="row-actions" style="margin-top:12px">
+      <input type="file" id="import-file" accept="application/json,text/json">
+      <button class="btn" id="import-dry">проверить импорт</button>
+      <button class="btn primary" id="import-apply" disabled>применить</button>
+    </div>
+    <pre id="import-report" class="import-report" hidden></pre>
+  </section>
+
   <div class="actions">
     <button class="btn primary" id="save">Сохранить</button>
     <span id="status"></span>
@@ -154,6 +178,103 @@ export function renderSettingsPage(options: {
     .then(function (res) { return res.json(); })
     .then(fill)
     .catch(function (err) { setStatus('не загрузилось: ' + err.message, 'err'); });
+
+  // --- обслуживание: снимки и импорт -----------------------------------------
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  var snapshotBox = document.getElementById('snapshots');
+  var report = document.getElementById('import-report');
+  var applyButton = document.getElementById('import-apply');
+  var importBody = null;
+
+  function loadSnapshots() {
+    fetch('/api/v1/admin/snapshots')
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        var list = data.snapshots || [];
+        if (!list.length) {
+          snapshotBox.textContent = 'снимков пока нет';
+          return;
+        }
+        snapshotBox.innerHTML = '<ul class="snapshot-list">' + list.slice(0, 5).map(function (item) {
+          var size = Math.round(item.size / 1024) + ' КБ';
+          return '<li>' + esc(item.name) + ' · ' + size + ' · ' +
+            esc(item.createdAt ? new Date(item.createdAt).toLocaleString() : '') + '</li>';
+        }).join('') + '</ul>';
+      })
+      .catch(function () { snapshotBox.textContent = ''; });
+  }
+
+  document.getElementById('snapshot').addEventListener('click', function () {
+    fetch('/api/v1/admin/snapshots', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ note: 'вручную' })
+    })
+      .then(function (res) { return res.json(); })
+      .then(function () { loadSnapshots(); setStatus('снимок сделан', 'ok'); })
+      .catch(function (err) { setStatus('снимок не удался: ' + err.message, 'err'); });
+  });
+
+  function showReport(data, ok) {
+    report.hidden = false;
+    report.textContent = JSON.stringify(data, null, 2);
+    applyButton.disabled = !ok;
+  }
+
+  document.getElementById('import-dry').addEventListener('click', function () {
+    var file = document.getElementById('import-file').files[0];
+    if (!file) { setStatus('выберите файл экспорта', 'err'); return; }
+    file.text()
+      .then(function (text) {
+        importBody = JSON.parse(text);
+        return fetch('/api/v1/admin/import?dry=1', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(importBody)
+        });
+      })
+      .then(function (res) {
+        return res.json().then(function (body) {
+          if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+          return body;
+        });
+      })
+      .then(function (data) {
+        var clean = !data.report.errors || data.report.errors.length === 0;
+        showReport(data, clean);
+        setStatus(clean ? 'проверка прошла — можно применять' : 'в снимке есть ошибки', clean ? 'ok' : 'err');
+      })
+      .catch(function (err) { setStatus('импорт не проверен: ' + err.message, 'err'); });
+  });
+
+  applyButton.addEventListener('click', function () {
+    if (!importBody) return;
+    if (!window.confirm('Применить импорт? Текущее состояние сохранится в снимок.')) return;
+    fetch('/api/v1/admin/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(importBody)
+    })
+      .then(function (res) {
+        return res.json().then(function (body) {
+          if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+          return body;
+        });
+      })
+      .then(function (data) {
+        showReport(data, false);
+        setStatus('импорт применён, снимок: ' + data.backup, 'ok');
+        loadSnapshots();
+      })
+      .catch(function (err) { setStatus('импорт не применился: ' + err.message, 'err'); });
+  });
+
+  loadSnapshots();
 
   document.getElementById('save').addEventListener('click', function () {
     var payload = {
