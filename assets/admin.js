@@ -522,7 +522,13 @@
       renderAll();
       syncDraft();
       updateLinkNote();
-      autoZoom();
+      var savedZoom = readZoomCookie();
+      if (savedZoom !== null) {
+        state.manualZoom = true;
+        setZoom(savedZoom);
+      } else {
+        autoZoom();
+      }
       setStatus(
         state.hasDraft
           ? 'черновик отличается от опубликованной страницы'
@@ -935,19 +941,27 @@
     setStatus('выровнено по ' + (names[mode] || mode));
   }
 
+  function readZoomCookie() {
+    var match = document.cookie.match(/(?:^|;\s*)ps_zoom=([^;]+)/);
+    var value = match ? parseFloat(match[1]) : NaN;
+    return value >= 0.5 && value <= 1.5 ? Math.round(value * 10) / 10 : null;
+  }
+
+  function writeZoomCookie(value) {
+    document.cookie = 'ps_zoom=' + value + '; path=/; max-age=31536000; SameSite=Lax';
+  }
+
   function setZoom(value, manual) {
     var zoom = Math.min(1.5, Math.max(0.5, Math.round(value * 10) / 10));
     state.zoom = zoom;
-    if (manual) state.manualZoom = true;
+    if (manual) {
+      state.manualZoom = true;
+      writeZoomCookie(zoom);
+    }
     // zoom меняет и вид, и место в раскладке — тогда не появляется лишняя прокрутка
     canvas.style.zoom = String(zoom);
     var label = $('#zoom-value');
     if (label) label.textContent = Math.round(zoom * 100) + '%';
-    try {
-      localStorage.setItem('ps.zoom', String(zoom));
-    } catch (err) {
-      /* приватный режим — не беда */
-    }
   }
 
   function removeSelected() {
@@ -2169,13 +2183,6 @@
     var button = event.target.closest('button[data-align]');
     if (button) alignSelection(button.getAttribute('data-align'));
   });
-
-  try {
-    var savedZoom = parseFloat(localStorage.getItem('ps.zoom') || '1');
-    if (savedZoom >= 0.5 && savedZoom <= 1.5) setZoom(savedZoom);
-  } catch (err) {
-    /* приватный режим — останется 100% */
-  }
 
   window.addEventListener('beforeunload', function (event) {
     if (state.dirty) {

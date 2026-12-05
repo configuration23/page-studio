@@ -154,6 +154,7 @@ export function renderAdmin(): string {
   </aside>
   <section id="stage">
     <div id="page-link-note" class="page-link-note is-empty"></div>
+    <div id="canvas"></div>
     <div id="align-bar" hidden>
       <span class="muted">выравнять:</span>
       <button class="btn" data-align="left" title="по левому краю">⇤</button>
@@ -164,7 +165,6 @@ export function renderAdmin(): string {
       <button class="btn" data-align="bottom" title="по низу">⤓</button>
       <span id="align-count" class="muted"></span>
     </div>
-    <div id="canvas"></div>
   </section>
   <aside class="panel right" id="inspector"></aside>
 </main>

@@ -466,8 +466,8 @@ main {
 
 /* панель выравнивания и масштаб */
 #stage { position: relative; }
-#align-bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 6px;
-  margin: 0 auto 8px; padding: 6px 10px; width: max-content; background: var(--panel);
+#align-bar { position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: 12px auto 0; padding: 6px 10px; width: max-content; max-width: calc(100% - 8px); background: var(--panel);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
 #align-bar[hidden] { display: none; }
 #align-bar .btn { padding: 4px 8px; }
