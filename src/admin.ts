@@ -1,6 +1,12 @@
 import { helpSummaries } from './help.js';
 
-export function renderLogin(options: { next?: string; error?: string; disabled?: boolean; notice?: string } = {}): string {
+export function renderLogin(options: {
+  next?: string;
+  error?: string;
+  disabled?: boolean;
+  notice?: string;
+  setup?: boolean;
+} = {}): string {
   const error = options.error
     ? `<div class="err">${escapeLogin(options.error)}</div>`
     : '';
@@ -15,7 +21,8 @@ export function renderLogin(options: { next?: string; error?: string; disabled?:
       <label>Пароль<input name="password" type="password" autocomplete="current-password"></label>
       ${error}${notice}
       <button type="submit">Войти</button>
-    </form>`;
+    </form>
+    ${options.setup ? '<p class="setup"><a href="/setup">Портал ещё не настроен — пройти первичную настройку →</a></p>' : ''}`;
 
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -57,6 +64,8 @@ export function renderLogin(options: { next?: string; error?: string; disabled?:
     margin: 0 0 12px; padding: 8px 10px; border-radius: 8px;
     background: #16202b; border: 1px solid #243447; color: #9fb2c8; font-size: 13px;
   }
+  .setup { margin: 14px 0 0; font-size: 12px; text-align: center; }
+  .setup a { color: #4f8cff; text-decoration: none; }
 </style>
 </head>
 <body>

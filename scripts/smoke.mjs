@@ -507,6 +507,21 @@ async function main() {
 
     const log = await api('/api/v1/log', { headers: auth });
     check('журнал пишет вызовы', Array.isArray(log.body.entries) && log.body.entries.length > 0);
+    // --- мастер первичной настройки --------------------------------------------
+    const setupPage = await fetch(`${BASE}/setup`, { redirect: 'manual' });
+    const setupHtml = await setupPage.text();
+    check(
+      'мастер настройки доступен или уже пройден',
+      (setupPage.status === 200 && setupHtml.includes('Первичная настройка')) || setupPage.status === 303,
+      `код ${setupPage.status}`,
+    );
+    if (setupPage.status === 200) {
+      const skipped = await fetch(`${BASE}/setup/skip`, { method: 'POST', redirect: 'manual' });
+      check('мастер можно пропустить', skipped.status === 303, `код ${skipped.status}`);
+    }
+    const setupAfter = await fetch(`${BASE}/setup`, { redirect: 'manual' });
+    check('после настройки мастер закрыт', setupAfter.status === 303, `код ${setupAfter.status}`);
+
     // --- экспорт, снимки и импорт ---------------------------------------------
     const exportRes = await fetch(`${BASE}/api/v1/admin/export`, { headers: { cookie: session } });
     const exported = await exportRes.json().catch(() => ({}));

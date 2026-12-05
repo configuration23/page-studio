@@ -24,8 +24,10 @@ import { renderUsersPage } from './userspage.js';
 import { renderSettingsPage } from './settingspage.js';
 import { checkCredentials, createSessionToken, sessionIdFromToken, verifySessionToken } from './auth.js';
 import { SESSION_TTL_SECONDS } from './auth.js';
-import { UserStore, normalizeLogin, type User } from './users.js';
+import { UserStore, normalizeLogin, isLogin, type User } from './users.js';
 import { SessionStore } from './sessions.js';
+import { InstallStore } from './install.js';
+import { renderSetup } from './setuppage.js';
 import { LoginBackoff, DEFAULT_BACKOFF } from './backoff.js';
 import { SnapshotStore, type Snapshot } from './snapshot.js';
 import { TokenStore } from './tokens.js';
@@ -233,6 +235,8 @@ const adminSecret =
 const sessions = new SessionStore(config.dataDir);
 /** Пользователи портала: локальные; позже добавятся из каталога. */
 const users = new UserStore(config.dataDir);
+/** Отметка «первичная настройка пройдена». */
+const install = new InstallStore(config.dataDir);
 /** Задержка входа: настройки читаются на каждой попытке. */
 const backoff = new LoginBackoff(() => settings.get().backoff ?? DEFAULT_BACKOFF);
 
@@ -942,6 +946,78 @@ async function handleLogin(req: FastifyRequest, reply: FastifyReply): Promise<Fa
   return reply.redirect(target, 303);
 }
 
+app.get('/setup', async (req, reply) => {
+  if (install.done()) return reply.redirect('/admin', 303);
+  return reply.type('text/html; charset=utf-8').send(
+    renderSetup({
+      defaultLogin: ENV_LOGIN,
+      envAvailable: Boolean(config.adminPassword),
+    }),
+  );
+});
+
+app.post('/setup', async (req, reply) => {
+  if (install.done()) return reply.redirect('/admin', 303);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const login = normalizeLogin(body.login);
+  const name = String(body.name ?? '').trim();
+  const password = String(body.password ?? '');
+  const confirm = String(body.confirm ?? '');
+  const envAdmin = body.envAdmin === '1';
+
+  const fail = (message: string) =>
+    reply
+      .code(400)
+      .type('text/html; charset=utf-8')
+      .send(
+        renderSetup({
+          defaultLogin: login || ENV_LOGIN,
+          envAvailable: Boolean(config.adminPassword),
+          error: message,
+        }),
+      );
+
+  if (!isLogin(login)) return fail('логин: 2–32 символа, латиница, цифры, точка, дефис, подчёркивание');
+  if (password.length < 8) return fail('пароль короче 8 символов');
+  if (password !== confirm) return fail('пароли не совпали');
+  if (users.has(login)) return fail(`логин «${login}» уже занят`);
+
+  try {
+    users.create({ login, name: name || undefined, password, role: 'admin', groups: [] });
+  } catch (err) {
+    return fail((err as Error).message);
+  }
+
+  settings.setEnvAdmin(envAdmin);
+  install.mark('local', login);
+
+  const sessionId = sessions.create(login, SESSION_TTL_SECONDS * 1000);
+  setAdminCookie(reply, createSessionToken(adminSecret, sessionId, SESSION_TTL_SECONDS));
+  users.touch(login);
+  log.add({ kind: 'value', page: 'admin', name: 'setup.admin', ok: true, note: login });
+  return reply.redirect('/admin', 303);
+});
+
+app.post('/setup/skip', async (req, reply) => {
+  if (install.done()) return reply.redirect('/login', 303);
+  if (!config.adminPassword) {
+    return reply
+      .code(400)
+      .type('text/html; charset=utf-8')
+      .send(
+        renderSetup({
+          defaultLogin: ENV_LOGIN,
+          envAvailable: false,
+          error: 'Аварийного входа нет: задайте ADMIN_PASSWORD или создайте администратора.',
+        }),
+      );
+  }
+  settings.setEnvAdmin(true);
+  install.mark('env');
+  log.add({ kind: 'value', page: 'admin', name: 'setup.skip', ok: true, note: 'аварийный вход' });
+  return reply.redirect('/login?notice=setup', 303);
+});
+
 app.get('/login', async (req, reply) => {
   const user = currentUser(req);
   if (user) return reply.redirect(isAdminUser(user) ? '/admin' : '/pages', 303);
@@ -955,6 +1031,7 @@ app.get('/login', async (req, reply) => {
       renderLogin({
         next: safeNext(query.next),
         notice: query.notice === 'out' ? 'Вы вышли.' : undefined,
+        setup: !install.done(),
       }),
     );
 });
