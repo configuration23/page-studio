@@ -51,17 +51,29 @@
     if (txt) txt.textContent = v.text || STATUS[v.state] || STATUS.idle;
   }
 
+  function imageSrc(value) {
+    if (!value) return '';
+    if (value.imageId) return '/media/' + value.imageId;
+    if (value.url) return '/media/proxy?url=' + encodeURIComponent(value.url);
+    return '';
+  }
+
   function setImage(node, value) {
     var box = node.querySelector('.imgbox');
     if (!box) return;
     var img = box.querySelector('img');
     var ph = box.querySelector('.ph');
-    if (value && value.imageId) {
+    var src = imageSrc(value);
+    if (src) {
       if (!img) {
         img = document.createElement('img');
         box.appendChild(img);
       }
-      img.src = '/media/' + value.imageId;
+      img.onerror = function () {
+        box.classList.add('img-missing');
+        img.remove();
+      };
+      img.src = src;
       if (ph) ph.remove();
     } else if (img) {
       img.remove();
@@ -81,14 +93,20 @@
       return;
     }
     list.forEach(function (item) {
+      var src = item.imageId ? '/media/' + item.imageId : item.url ? '/media/proxy?url=' + encodeURIComponent(item.url) : '';
+      if (!src) return;
       var link = document.createElement('a');
       link.className = 'card';
-      link.href = '/media/' + item.imageId;
+      link.href = src;
       link.target = '_blank';
       link.rel = 'noopener';
       if (item.note) link.title = item.note;
       var img = document.createElement('img');
-      img.src = '/media/' + item.imageId;
+      img.onerror = function () {
+        link.classList.add('img-missing');
+        img.remove();
+      };
+      img.src = src;
       img.alt = item.note || '';
       link.appendChild(img);
       gal.appendChild(link);

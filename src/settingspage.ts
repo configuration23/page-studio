@@ -97,6 +97,10 @@ export function renderSettingsPage(options: {
         </select>
       </label>
     </div>
+    <label>Хосты картинок с бэкенда
+      <input id="media-hosts" placeholder="192.168.1.95:5678, cdn.local">
+    </label>
+    <p class="hint">Через запятую, в виде host:port. Пусто — портал не проксирует внешние картинки.</p>
     <div class="grid">
       <label>Открывать при входе
         <select id="default-page"><option value="">список страниц</option>${pageOptions}</select>
@@ -175,6 +179,7 @@ export function renderSettingsPage(options: {
     document.getElementById('index-lead').value = settings.indexLead || '';
     document.getElementById('list-view').value = settings.listView || 'cards';
     document.getElementById('theme').value = settings.theme || 'dark';
+    document.getElementById('media-hosts').value = (settings.mediaHosts || []).join(', ');
     document.getElementById('default-page').value = settings.defaultPage || '';
     document.getElementById('stale-minutes').value = settings.staleMinutes || 30;
     document.getElementById('env-admin').checked = settings.envAdmin !== false;
@@ -293,6 +298,9 @@ export function renderSettingsPage(options: {
       indexLead: document.getElementById('index-lead').value.trim(),
       listView: document.getElementById('list-view').value,
       theme: document.getElementById('theme').value,
+      mediaHosts: document.getElementById('media-hosts').value.split(',').map(function (item) {
+        return item.trim();
+      }).filter(Boolean),
       defaultPage: document.getElementById('default-page').value,
       staleMinutes: parseInt(document.getElementById('stale-minutes').value, 10),
       envAdmin: document.getElementById('env-admin').checked,

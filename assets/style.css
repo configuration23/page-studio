@@ -437,3 +437,10 @@ a.img-open { color: inherit; }
   .canvas .el .chart-wrap { overflow-x: auto; }
   .canvas .el .gal { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
 }
+
+/* картинка с бэкенда не загрузилась */
+.imgbox.img-missing { border: 1px dashed #c3cbd8; background: #f3f5f8; display: flex; align-items: center; justify-content: center; }
+.imgbox.img-missing::after { content: 'картинка недоступна'; color: #6b7787; font-size: 12px; }
+
+.gal .card.img-missing { display: flex; align-items: center; justify-content: center; background: #f3f5f8; border: 1px dashed #c3cbd8; }
+.gal .card.img-missing::after { content: 'нет'; color: #6b7787; font-size: 12px; }

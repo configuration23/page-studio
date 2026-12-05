@@ -19,6 +19,8 @@ export type Settings = {
   envAdmin?: boolean;
   /** Тема портала: тёмная, светлая или как в браузере. */
   theme?: 'dark' | 'light' | 'auto';
+  /** Белый список хостов для картинок с бэкенда (host:port). */
+  mediaHosts?: string[];
   /** Задержка после неудачных попыток входа. */
   backoff?: {
     after: number;
@@ -100,6 +102,11 @@ export class SettingsStore {
 
   setEnvAdmin(enabled: boolean): void {
     this.data.envAdmin = enabled;
+    this.save();
+  }
+
+  setMediaHosts(hosts: string[]): void {
+    this.data.mediaHosts = hosts;
     this.save();
   }
 

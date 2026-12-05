@@ -106,6 +106,9 @@ GET  /api/v1/admin/settings                настройки: чтение и �
 GET  /api/v1/forms/<slug>/elements/<id>/html  разметка одного элемента (для SSE)
 POST /api/v1/admin/forms/<slug>/logo       загрузить логотип страницы (PNG/JPEG, 600×600, 200 КБ)
 GET  /logo/<file>                           логотип страницы из data/logos
+
+Картинки с бэкенда проксируются только для хостов из mediaHosts (настройки портала),
+без редиректов, до 10 МБ, таймаут 5 с. Недоступная картинка даёт заглушку, страница работает.
 GET  /api/v1/admin/export                  выгрузка: страницы, настройки, цели, люди
 GET  /api/v1/admin/snapshots               список снимков в data/backups
 POST /api/v1/admin/snapshots               сделать снимок
@@ -116,6 +119,7 @@ POST /api/v1/forms/<slug>/state             бэкенд: записать со�
 GET  /api/v1/forms/<slug>/ui                что скрыто и что неактивно в сессии
 POST /api/v1/forms/<slug>/ui/<id>           бэкенд: скрыть/показать один элемент
 GET  /media/<imageId>                       картинка из хранилища
+GET  /media/proxy?url=<адрес>               картинка с бэкенда по белому списку хостов
 GET  /api/v1/log                            последние вызовы (для админа)
 ```
 

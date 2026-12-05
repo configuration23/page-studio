@@ -35,7 +35,7 @@ const STATUS_TEXT: Record<string, string> = {
 export type GalleryItem = { imageId: string; note?: string; createdAt?: string };
 
 type StatusValue = { state?: string; text?: string };
-type ImageValue = { imageId?: string } | null;
+type ImageValue = { imageId?: string; url?: string } | null;
 
 function sizeClass(el: Element): string {
   return `s-${el.props.size ?? 'm'}`;
@@ -409,14 +409,20 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
     case 'image': {
       const imageValue = value as ImageValue;
       const imageId = imageValue?.imageId ? String(imageValue.imageId) : '';
-      const img = imageId
-        ? `<img src="/media/${escapeHtml(imageId)}" alt="${escapeHtml(el.label ?? '')}">`
+      const remote = imageValue?.url ? String(imageValue.url) : '';
+      // Картинка с бэкенда идёт через прокси портала: один источник, кэш, проверка хоста.
+      const src = imageId
+        ? `/media/${escapeHtml(imageId)}`
+        : remote
+          ? `/media/proxy?url=${encodeURIComponent(remote)}`
+          : '';
+      const img = src
+        ? `<img src="${src}" alt="${escapeHtml(el.label ?? '')}" onerror="this.parentNode.classList.add('img-missing');this.remove()">`
         : '<div class="ph">картинки пока нет</div>';
       // «вписывать целиком» включено по умолчанию; выключено — заполняет с обрезкой
       const box = p.preview === false ? 'imgbox cover' : 'imgbox';
-      if (!imageId) return `${label}<div class="${box}">${img}</div>`;
+      if (!src) return `${label}<div class="${box}">${img}</div>`;
 
-      const src = `/media/${escapeHtml(imageId)}`;
       if (p.zoom) {
         const href = p.newWindow ? ` data-href="${src}"` : '';
         return `${label}<div class="${box}"><button type="button" class="img-open" data-zoom="1"${href} aria-label="Увеличить">${img}</button></div>`;

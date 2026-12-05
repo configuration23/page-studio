@@ -15,6 +15,7 @@ import { ComboOptionsStore, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
 import { imageSize } from './imagelib.js';
+import { isAllowedMediaUrl, parseMediaHosts } from './mediaproxy.js';
 import { chainOf, descendantsOf, pathOf, wouldCycle } from './nesting.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
@@ -659,6 +660,35 @@ app.get('/p/*', async (req, reply) => {
         comboOptions: comboOptionsOf(form),
       }),
     );
+});
+
+/** Картинки с бэкенда: только из белого списка хостов, без редиректов. */
+app.get('/media/proxy', async (req, reply) => {
+  const raw = String((req.query as Record<string, unknown>).url ?? '');
+  const hosts = settings.get().mediaHosts ?? [];
+  if (!isAllowedMediaUrl(raw, hosts)) {
+    return reply.code(403).send({ error: 'адрес не разрешён: добавьте хост в настройках портала' });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(raw, { signal: controller.signal, redirect: 'error' });
+    if (!res.ok) return reply.code(502).send({ error: `бэкенд ответил ${res.status}` });
+    const type = String(res.headers.get('content-type') ?? '');
+    if (!/^image\/(png|jpeg|webp|gif)/i.test(type)) {
+      return reply.code(415).send({ error: 'не картинка: нужен png, jpeg, webp или gif' });
+    }
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > 10 * 1024 * 1024) return reply.code(413).send({ error: 'картинка больше 10 МБ' });
+    reply.header('cache-control', 'public, max-age=60');
+    reply.header('x-content-type-options', 'nosniff');
+    return reply.type(type.split(';')[0]!).send(data);
+  } catch {
+    return reply.code(504).send({ error: 'бэкенд не ответил' });
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 app.get('/media/:id', async (req, reply) => {
@@ -1625,6 +1655,7 @@ function settingsView() {
     staleMinutes: data.staleMinutes ?? 30,
     envAdmin: data.envAdmin !== false,
     theme: data.theme ?? 'dark',
+    mediaHosts: data.mediaHosts ?? [],
     backoff: data.backoff ?? { after: 5, baseMs: 1000, factor: 2, maxMs: 300000 },
     ldap: {
       enabled: Boolean(ldap.enabled),
@@ -1742,6 +1773,7 @@ function importSnapshot(raw: unknown, apply: boolean) {
     if (typeof data.defaultPage === 'string') settings.setDefaultPage(data.defaultPage);
     if (data.listView) settings.setListView(data.listView);
     if (data.theme) settings.setTheme(data.theme);
+    if (data.mediaHosts) settings.setMediaHosts(data.mediaHosts);
     if (typeof data.indexTitle === 'string' || typeof data.indexLead === 'string') {
       settings.setIndexText(String(data.indexTitle ?? ''), String(data.indexLead ?? ''));
     }
@@ -1819,6 +1851,7 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     staleMinutes?: unknown;
     envAdmin?: unknown;
     theme?: unknown;
+    mediaHosts?: unknown;
     backoff?: unknown;
   };
 
@@ -1844,6 +1877,9 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
       throw new HttpError(400, 'вид списка: cards, rows, compact или tree');
     }
     settings.setListView(listView);
+  }
+  if ('mediaHosts' in body) {
+    settings.setMediaHosts(parseMediaHosts(body.mediaHosts));
   }
   if ('theme' in body) {
     const theme = String(body.theme ?? '');
