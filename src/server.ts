@@ -15,6 +15,7 @@ import { ComboOptionsStore, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
 import { imageSize } from './imagelib.js';
+import { chainOf, descendantsOf, pathOf, wouldCycle } from './nesting.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
@@ -37,6 +38,16 @@ import { EVENTS_OF, VALUE_KINDS, elementById, formSchema, methodsOf, resolveElem
 const config = loadConfig();
 const forms = loadForms(config.formsDir);
 const drafts = loadForms(config.formsDir, { drafts: true });
+
+/** Родитель страницы: черновик важнее опубликованной версии. */
+function parentOf(slug: string): string | undefined {
+  return drafts.get(slug)?.parent ?? forms.get(slug)?.parent;
+}
+
+/** Канонический адрес: /p/<родитель>/…/<slug>. */
+function canonicalPath(slug: string): string {
+  return pathOf(slug, parentOf);
+}
 /** Именованные адреса, куда уходят события. */
 const targets = new TargetStore(config.dataDir);
 
@@ -95,6 +106,9 @@ function indexItems(user: User | null): Array<{
   accessNote: string;
   hidden: boolean;
   link?: string;
+  logo?: string;
+  parent?: string;
+  href: string;
 }> {
   return [...forms.values()]
     .filter((form) => canView(user, form))
@@ -109,6 +123,8 @@ function indexItems(user: User | null): Array<{
       hidden: form.hidden,
       link: form.link,
       logo: form.logo,
+      parent: form.parent,
+      href: canonicalPath(form.slug),
     }));
 }
 const state = new StateStore(config.dataDir);
@@ -583,13 +599,26 @@ function accessNote(form: Form): string {
   return `Группы: ${access.join(', ')}`;
 }
 
-app.get('/p/:slug', async (req, reply) => {
-  const slug = (req.params as { slug: string }).slug;
+app.get('/p/*', async (req, reply) => {
+  const raw = String((req.params as Record<string, unknown>)['*'] ?? '');
+  const parts = raw.split('/').filter(Boolean);
+  const slug = parts[parts.length - 1] ?? '';
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(slug)) {
+    return reply.code(404).type('text/html; charset=utf-8').send(renderNotFound());
+  }
+
   const query = (req.query ?? {}) as Record<string, unknown>;
   // ?draft=1 — предпросмотр черновика: только для админа, страница ещё не опубликована.
   if (query.draft === '1' && !requireAdminPage(req, reply)) return reply;
   const isDraft = query.draft === '1';
   const form = isDraft ? (drafts.get(slug) ?? getForm(slug)) : getForm(slug);
+
+  // Адрес собирается из цепочки родителей: /p/<родитель>/…/<slug>.
+  const canonical = canonicalPath(slug);
+  if (`/p/${parts.join('/')}` !== canonical) {
+    return reply.redirect(canonical + (isDraft ? '?draft=1' : ''), 302);
+  }
+
   const user = currentUser(req);
 
   if (!isDraft && !canView(user, form)) {
@@ -610,12 +639,21 @@ app.get('/p/:slug', async (req, reply) => {
       : []),
     { href: '/pages', label: 'К списку страниц' },
   ];
+
+  // Хлебные крошки: цепочка предков с их адресами.
+  const parents: Array<{ href: string; label: string }> = [];
+  let prefix = '';
+  for (const ancestor of chainOf(slug, parentOf)) {
+    prefix += `/${ancestor}`;
+    parents.push({ href: `/p${prefix}`, label: forms.get(ancestor)?.title ?? ancestor });
+  }
   return reply
     .type('text/html; charset=utf-8')
     .send(
       renderPage(form, values, galleriesOf(form), {
         footer,
         nav,
+        parents,
         badge: isDraft ? 'черновик' : '',
         ui: effectiveUi(form),
         comboOptions: comboOptionsOf(form),
@@ -978,6 +1016,7 @@ function compactForm(form: Form) {
     ...(form.access && form.access.length > 0 ? { access: [...form.access] } : {}),
     ...(form.link ? { link: form.link } : {}),
     ...(form.logo ? { logo: form.logo } : {}),
+    ...(form.parent ? { parent: form.parent } : {}),
     canvas: {
       width: form.canvas.width,
       ...(form.canvas.height ? { height: form.canvas.height } : {}),
@@ -1228,6 +1267,7 @@ app.get('/api/v1/admin/forms', async (req, reply) => {
         slug: published.slug,
         title: shown.title,
         elements: shown.elements.length,
+        parent: shown.parent,
         hasDraft: Boolean(draft),
       };
     }),
@@ -1337,7 +1377,7 @@ app.get('/api/v1/admin/forms/:slug/integration', async (req, reply) => {
 app.get('/api/v1/admin/forms/:slug', async (req, reply) => {
   requireAdminApi(req, reply);
   const slug = (req.params as { slug: string }).slug;
-  return { form: adminForm(slug), hasDraft: drafts.has(slug) };
+  return { form: adminForm(slug), hasDraft: drafts.has(slug), path: canonicalPath(slug) };
 });
 
 app.post('/api/v1/admin/forms', async (req, reply) => {
@@ -1396,6 +1436,14 @@ app.put('/api/v1/admin/forms/:slug', async (req, reply) => {
     throw new HttpError(400, `slug нельзя менять: было «${slug}», стало «${form.slug}»`);
   }
 
+  if (form.parent) {
+    const parentExists = drafts.has(form.parent) || forms.has(form.parent);
+    if (!parentExists) throw new HttpError(400, `родителя «${form.parent}» нет`);
+    if (wouldCycle(slug, form.parent, parentOf)) {
+      throw new HttpError(400, 'так получится цикл: страница окажется родителем самой себе');
+    }
+  }
+
   writeFileSync(
     draftFile(config.formsDir, slug),
     YAML.stringify(compactForm(form)),
@@ -1444,6 +1492,12 @@ app.delete('/api/v1/admin/forms/:slug', async (req, reply) => {
   }
   if (forms.size <= 1 && forms.has(slug)) {
     throw new HttpError(409, 'последнюю страницу удалять нельзя: порталу нужна хотя бы одна');
+  }
+
+  // Страницу с детьми не удаляем: сначала их надо перенести, иначе они останутся без родителя.
+  const children = descendantsOf(slug, parentOf, [...new Set([...forms.keys(), ...drafts.keys()])]);
+  if (children.length > 0) {
+    throw new HttpError(409, `сначала перенесите дочерние страницы: ${children.join(', ')}`);
   }
 
   for (const file of [publishedFile(config.formsDir, slug), draftFile(config.formsDir, slug)]) {
@@ -1687,6 +1741,7 @@ function importSnapshot(raw: unknown, apply: boolean) {
   if (data) {
     if (typeof data.defaultPage === 'string') settings.setDefaultPage(data.defaultPage);
     if (data.listView) settings.setListView(data.listView);
+    if (data.theme) settings.setTheme(data.theme);
     if (typeof data.indexTitle === 'string' || typeof data.indexLead === 'string') {
       settings.setIndexText(String(data.indexTitle ?? ''), String(data.indexLead ?? ''));
     }
@@ -1785,8 +1840,8 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
   }
   if ('listView' in body) {
     const listView = String(body.listView ?? '').trim();
-    if (listView !== 'cards' && listView !== 'rows' && listView !== 'compact') {
-      throw new HttpError(400, 'вид списка: cards, rows или compact');
+    if (listView !== 'cards' && listView !== 'rows' && listView !== 'compact' && listView !== 'tree') {
+      throw new HttpError(400, 'вид списка: cards, rows, compact или tree');
     }
     settings.setListView(listView);
   }

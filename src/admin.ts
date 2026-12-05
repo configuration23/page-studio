@@ -200,6 +200,8 @@ export function renderAdmin(): string {
         <label>Заголовок<input id="page-title" autocomplete="off"></label>
         <label>Подпись<input id="page-lead" autocomplete="off"></label>
         <p class="modal-hint">Заголовок виден в списке и в шапке страницы; подпись — под ним в списке.</p>
+        <label>Родительская страница<select id="page-parent"><option value="">— корень —</option></select></label>
+        <p class="modal-hint">Задаёт дерево и адрес: /p/&lt;родитель&gt;/&lt;страница&gt;. Методы страницы не меняются.</p>
         <label>Ширина канваса, px<input id="page-width" type="number" min="320" max="1920" step="10"></label>
         <label>Высота, px<input id="page-height" type="number" min="200" max="8000" step="10" placeholder="по содержимому"></label>
         <p class="modal-hint">Пустая высота — по содержимому. Заданная — фиксированная: элемент ниже границы подсвечивается на канвасе.</p>

@@ -377,3 +377,23 @@ a.img-open { color: inherit; }
 .view-cards .page-logo { width: 64px; height: 64px; }
 .view-rows .page-logo { width: 44px; height: 44px; float: left; margin: 0 12px 8px 0; }
 .view-compact .page-logo { width: 24px; height: 24px; display: inline-block; vertical-align: middle; margin: 0 8px 0 0; border-radius: 6px; }
+
+/* вид списка: дерево */
+.index.view-tree .list { display: block; }
+.tree, .tree ul { list-style: none; margin: 0; padding-left: 20px; }
+.tree { padding-left: 0; }
+.tree li { margin: 4px 0; }
+.tree a { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-radius: 8px;
+  color: var(--ink); text-decoration: none; background: var(--form); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+.tree a:hover { background: #eef1f6; }
+.tree .slug { font: 600 10px/1 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #4f8cff; }
+.tree summary { cursor: pointer; list-style: none; }
+.tree summary::-webkit-details-marker { display: none; }
+.tree summary a { margin-right: 2px; }
+.tree details > summary::before { content: '▾ '; color: var(--muted); }
+.tree details:not([open]) > summary::before { content: '▸ '; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+.crumbs a { color: var(--muted); text-decoration: none; }
+.crumbs a:hover { color: var(--text); }
+.crumbs .sep { opacity: 0.6; }
+.crumbs [aria-current] { color: var(--text); }

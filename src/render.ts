@@ -504,6 +504,8 @@ export type PageOptions = {
   footer?: string;
   /** Ссылки в верхней панели: возврат к списку, выход в админку. */
   nav?: Array<{ href: string; label: string }>;
+  /** Хлебные крошки: предки страницы от корня. */
+  parents?: Array<{ href: string; label: string }>;
   badge?: string;
   /** Видимость и активность, которой управляет бэкенд. */
   ui?: UiState;
@@ -539,6 +541,15 @@ export function renderPage(
     ? `<div class="topbar">${nav}${options.badge ? `<span class="badge-note">${escapeHtml(options.badge)}</span>` : ''}</div>`
     : '';
   const footer = options.footer ?? '';
+  const crumbs =
+    options.parents && options.parents.length > 0
+      ? `<nav class="crumbs" aria-label="путь"><a href="/pages">Страницы</a>${options.parents
+          .map(
+            (item) =>
+              `<span class="sep">/</span><a href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a>`,
+          )
+          .join('')}<span class="sep">/</span><span aria-current="page">${escapeHtml(form.title)}</span></nav>`
+      : '';
 
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -556,6 +567,7 @@ ${CSS}
   ${topbar}
   <header class="head">
     <span class="tag">page-studio</span>
+    ${crumbs}
     <h1>${escapeHtml(form.title)}</h1>
     ${form.lead ? `<p>${escapeHtml(form.lead)}</p>` : ''}
   </header>
@@ -606,17 +618,21 @@ export function renderIndex(
     hidden?: boolean;
     link?: string;
     logo?: string;
+    parent?: string;
+    href?: string;
   }>,
-  view: 'cards' | 'rows' | 'compact' = 'cards',
+  view: 'cards' | 'rows' | 'compact' | 'tree' = 'cards',
   heading: { title?: string; lead?: string } = {},
 ): string {
   const indexTitle = heading.title || 'Страницы';
   const indexLead =
     heading.lead || 'Портал-конструктор: элементы — это методы, обвязка — в бэкенде.';
+  const hrefOf = (item: { slug: string; href?: string; link?: string }): string =>
+    item.href ?? `/p/${item.slug}`;
   const cards = items
     .map((item) => {
       const external = Boolean(item.link);
-      const href = external ? escapeHtml(item.link) : `/p/${escapeHtml(item.slug)}`;
+      const href = external ? escapeHtml(item.link!) : escapeHtml(hrefOf(item));
       const target = external ? ' target="_blank" rel="noopener"' : '';
       const meta = external ? '↗ ссылка' : `${item.elements} элемент(ов)`;
       return `<a class="page" href="${href}"${target} data-state-for="${escapeHtml(item.slug)}">
@@ -629,6 +645,31 @@ export function renderIndex(
     </a>`;
     })
     .join('\n    ');
+
+  const tree = (() => {
+    const known = new Set(items.map((item) => item.slug));
+    const children = new Map<string | undefined, typeof items>();
+    for (const item of items) {
+      const parent = item.parent && known.has(item.parent) ? item.parent : undefined;
+      const list = children.get(parent) ?? [];
+      list.push(item);
+      children.set(parent, list);
+    }
+    const render = (parent: string | undefined): string => {
+      const list = children.get(parent) ?? [];
+      if (list.length === 0) return '';
+      return `<ul class="tree">${list
+        .map((item) => {
+          const link = `<a href="${escapeHtml(hrefOf(item))}"><span class="slug">${escapeHtml(item.slug)}</span> ${escapeHtml(item.title)}</a>`;
+          const kids = children.get(item.slug) ?? [];
+          return kids.length > 0
+            ? `<li><details open><summary>${link}</summary>${render(item.slug)}</details></li>`
+            : `<li>${link}</li>`;
+        })
+        .join('')}</ul>`;
+    };
+    return render(undefined);
+  })();
 
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -743,7 +784,7 @@ ${CSS}
   <h1>${escapeHtml(indexTitle)}</h1>
   <p class="sub">${escapeHtml(indexLead)}</p>
   <div class="list">
-    ${cards}
+    ${view === 'tree' ? tree : cards}
   </div>
   <div class="admin"><a href="/admin">Конструктор страниц</a></div>
 </div>

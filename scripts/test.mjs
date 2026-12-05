@@ -16,3 +16,4 @@ import '../test/table.test.mjs';
 import '../test/chart.test.mjs';
 import '../test/spoiler.test.mjs';
 import '../test/logo.test.mjs';
+import '../test/nesting.test.mjs';

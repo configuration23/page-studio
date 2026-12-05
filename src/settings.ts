@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import YAML from 'yaml';
 
-export type ListView = 'cards' | 'rows' | 'compact';
+export type ListView = 'cards' | 'rows' | 'compact' | 'tree';
 
 export type Settings = {
   /** Страница, которая открывается на входе в портал. Пусто — показываем список. */

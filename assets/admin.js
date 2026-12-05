@@ -484,6 +484,7 @@
 
   function loadForms() {
     return api('/api/v1/admin/forms').then(function (data) {
+      state.forms = data.forms;
       select.innerHTML = '';
       data.forms.forEach(function (item) {
         var option = document.createElement('option');
@@ -519,6 +520,59 @@
     note.textContent = link ? 'Страница работает как редирект: /p/' + state.slug + ' → ' + link : '';
   }
 
+  /** Адрес страницы по цепочке родителей; методы и slug не меняются. */
+  function pagePath(slug) {
+    var parents = {};
+    (state.forms || []).forEach(function (item) {
+      parents[item.slug] = item.parent;
+    });
+    if (state.form && state.form.slug === slug) parents[slug] = state.form.parent;
+
+    var parts = [slug];
+    var seen = {};
+    seen[slug] = true;
+    var current = parents[slug];
+    while (current && !seen[current]) {
+      seen[current] = true;
+      parts.unshift(current);
+      current = parents[current];
+    }
+    return '/p/' + parts.join('/');
+  }
+
+  function isDescendant(candidate, slug, parents) {
+    var seen = {};
+    var current = parents[candidate];
+    while (current) {
+      if (current === slug) return true;
+      if (seen[current]) break;
+      seen[current] = true;
+      current = parents[current];
+    }
+    return false;
+  }
+
+  function fillParentOptions() {
+    var selectEl = $('#page-parent');
+    if (!selectEl) return;
+    var parents = {};
+    (state.forms || []).forEach(function (item) {
+      parents[item.slug] = item.parent;
+    });
+    if (state.form) parents[state.form.slug] = state.form.parent;
+
+    selectEl.innerHTML = '<option value="">— корень —</option>';
+    (state.forms || []).forEach(function (item) {
+      if (!state.form || item.slug === state.form.slug) return;
+      if (isDescendant(item.slug, state.form.slug, parents)) return;
+      var option = document.createElement('option');
+      option.value = item.slug;
+      option.textContent = item.title + ' (' + item.slug + ')';
+      selectEl.appendChild(option);
+    });
+    selectEl.value = (state.form && state.form.parent) || '';
+  }
+
   function loadForm(slug) {
     return api('/api/v1/admin/forms/' + slug).then(function (data) {
       state.slug = slug;
@@ -538,8 +592,8 @@
       state.hasDraft = Boolean(data.hasDraft);
       history.length = 0;
       future.length = 0;
-      openLink.href = '/p/' + slug;
-      previewLink.href = '/p/' + slug + '?draft=1';
+      openLink.href = pagePath(slug);
+      previewLink.href = pagePath(slug) + '?draft=1';
       renderAll();
       syncDraft();
       updateLinkNote();
@@ -1398,6 +1452,7 @@
     $('#page-redirect').checked = Boolean(state.form.link);
     $('#page-link').disabled = !state.form.link;
     $('#page-access-hint').textContent = accessHintText();
+    fillParentOptions();
     renderLogoPreview();
     pageModal.hidden = false;
     $('#page-title').focus();
@@ -1439,6 +1494,10 @@
 
     state.form.hidden = $('#page-hidden').checked;
     state.form.access = access;
+
+    var parent = $('#page-parent').value;
+    if (parent) state.form.parent = parent;
+    else delete state.form.parent;
     var pageLink = $('#page-link').value.trim();
     var redirect = $('#page-redirect').checked;
     if (redirect && !pageLink) {
@@ -1456,6 +1515,8 @@
 
     markDirty();
     pageModal.hidden = true;
+    openLink.href = pagePath(state.form.slug);
+    previewLink.href = pagePath(state.form.slug) + '?draft=1';
     renderCanvas();
     renderInspector();
     updateLinkNote();

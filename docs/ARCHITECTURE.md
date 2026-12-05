@@ -14,6 +14,8 @@
 slug: generation
 title: Генерация
 canvas: { width: 960 }
+# необязательный родитель: задаёт дерево и адрес /p/<родитель>/<slug>
+# parent: docs
 elements:
   - id: prompt
     kind: memo

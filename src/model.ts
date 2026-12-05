@@ -116,6 +116,8 @@ export const formSchema = z
     link: z.string().max(500).optional(),
     /** Логотип страницы для списка: имя файла из data/logos. */
     logo: z.string().max(80).optional(),
+    /** Родительская страница: задаёт дерево и иерархический адрес. */
+    parent: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
     canvas: z
       .object({
         width: z.number().int().min(320).max(1920).default(960),

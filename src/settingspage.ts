@@ -86,6 +86,7 @@ export function renderSettingsPage(options: {
           <option value="cards">плитка</option>
           <option value="rows">строки</option>
           <option value="compact">компактный список</option>
+          <option value="tree">дерево</option>
         </select>
       </label>
       <label>Тема
