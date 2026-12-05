@@ -14,3 +14,4 @@ import '../test/install.test.mjs';
 import '../test/link-hint.test.mjs';
 import '../test/table.test.mjs';
 import '../test/chart.test.mjs';
+import '../test/spoiler.test.mjs';

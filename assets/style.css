@@ -345,3 +345,9 @@ a.img-open { color: inherit; }
 .chart .milestone path { fill: #d29922; }
 .chart-empty { padding: 18px; color: #6b7787; font-size: 13px; text-align: center; }
 .page-empty { display: grid; place-items: center; height: 100%; color: #8b949e; font: 14px "Segoe UI", system-ui, sans-serif; }
+
+/* спойлер */
+.spoiler { border: 1px solid #d7dde5; border-radius: 8px; background: #f7f8fa; color: #1b2330; height: 100%; overflow: auto; }
+.spoiler summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 13px; user-select: none; }
+.spoiler summary:hover { background: #eef2f8; }
+.spoiler > .txt { padding: 0 12px 10px; }

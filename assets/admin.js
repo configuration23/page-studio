@@ -121,6 +121,14 @@
       props: ['empty'],
       hint: 'дорожная карта, Гант',
       detail: 'Дорожная карта: строки-потоки, полосы со сроками и процентом, вехи и линия «сегодня». Данные — значение {from, to, rows, milestones} от бэкенда; рисуется SVG, обновляется по SSE.'
+    },
+    {
+      kind: 'spoiler',
+      name: 'Спойлер',
+      ic: '▸',
+      props: ['text', 'format', 'open'],
+      hint: 'свёрнутый текст',
+      detail: 'Свёрнутый блок: строка-заголовок и текст, который раскрывается по клику. Вложенные элементы пока не поддерживаются — только текст (можно маркдаун).'
     }
   ];
 
@@ -1168,6 +1176,9 @@
               return '<option value="' + value + '"' + ((el.props.trigger || 'hover') === value ? ' selected' : '') + '>' + (value === 'hover' ? 'при наведении' : 'по клику') + '</option>';
             }).join('') +
           '</select>');
+      }
+      if (props.indexOf('open') >= 0) {
+        html += row('раскрыт', '<input type="checkbox" data-prop="p:open"' + (el.props.open ? ' checked' : '') + '>');
       }
       if (props.indexOf('limit') >= 0) html += row('штук', numberInput('p:limit', el.props.limit));
       if (props.indexOf('empty') >= 0) html += row('пусто', textInput('p:empty', el.props.empty, 'текст, когда ничего нет'));

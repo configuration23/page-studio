@@ -395,6 +395,12 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       const payload = JSON.stringify(tableData(value)).replace(/</g, '\\u003c');
       return `<div class="table-wrap" data-empty="${empty}"><script type="application/json" class="tbl-data">${payload}</script>${html || `<div class="tbl-empty">${empty}</div>`}</div>`;
     }
+    case 'spoiler': {
+      const title = escapeHtml(el.label ?? 'Подробнее');
+      const source = p.text ?? el.label ?? '';
+      const body = p.format === 'markdown' ? markupToHtml(source) : escapeHtml(source);
+      return `<details class="spoiler"${p.open ? ' open' : ''}><summary>${title}</summary><div class="txt">${body}</div></details>`;
+    }
     case 'chart': {
       const svg = chartSvg(value, Math.max(200, el.w), Math.max(80, el.h));
       const empty = escapeHtml(p.empty ?? 'Пока нет данных');

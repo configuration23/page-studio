@@ -14,7 +14,7 @@
 ```bash
 pnpm typecheck        # типы
 pnpm build            # сборка в dist
-pnpm test             # 76 юнит-проверок
+pnpm test             # 78 юнит-проверок
 pnpm smoke            # 104 сквозных, нужны запущенные портал и драйвер
 ```
 

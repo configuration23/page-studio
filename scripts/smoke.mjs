@@ -57,6 +57,7 @@ const TEST_FORM = {
     { id: 'kind', kind: 'combo', x: 600, y: 620, w: 300, h: 40, props: { options: ['Первый', 'Второй'], value: 'Первый' } },
     { id: 'grid', kind: 'table', x: 40, y: 660, w: 560, h: 130, props: { empty: 'Нет строк' } },
     { id: 'roadmap', kind: 'chart', x: 40, y: 800, w: 880, h: 240, props: { empty: 'Нет плана' } },
+    { id: 'more', kind: 'spoiler', x: 40, y: 1040, w: 480, h: 60, label: 'Подробности', props: { text: 'Скрытый текст' } },
     {
       id: 'docs',
       kind: 'link',
@@ -184,6 +185,10 @@ async function main() {
       pageHtml.includes('https://example.com/docs') &&
         pageHtml.includes('class="hint-wrap hint-right"') &&
         pageHtml.includes('Подсказка к полю'),
+    );
+    check(
+      'спойлер на странице',
+      pageHtml.includes('class="spoiler"') && pageHtml.includes('Скрытый текст'),
     );
 
     // оформление текста: маркдаун и выравнивание (до того, как бэкенд перезапишет текст)

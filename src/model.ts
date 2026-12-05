@@ -17,6 +17,7 @@ export const KINDS = [
   'hint',
   'table',
   'chart',
+  'spoiler',
 ] as const;
 
 export type Kind = (typeof KINDS)[number];
@@ -66,6 +67,8 @@ export const propsSchema = z.object({
   preview: z.boolean().optional(),
   /** Картинка: увеличивать по клику в слое поверх страницы. */
   zoom: z.boolean().optional(),
+  /** Спойлер: раскрыт по умолчанию. */
+  open: z.boolean().optional(),
   /** Картинка: открывать отдельным окном без интерфейса. */
   newWindow: z.boolean().optional(),
   /** Ссылка: куда ведёт. Только http(s) или путь от корня. */
