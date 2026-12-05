@@ -43,6 +43,10 @@ function initial(form: Form): Values {
       case 'list':
         values[el.id] = [];
         break;
+      case 'table':
+      case 'chart':
+        values[el.id] = null;
+        break;
       case 'status':
         values[el.id] = { state: 'idle', text: '' } satisfies StatusValue;
         break;

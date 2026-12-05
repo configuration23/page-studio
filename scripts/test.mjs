@@ -12,3 +12,5 @@ import '../test/access.test.mjs';
 import '../test/snapshot.test.mjs';
 import '../test/install.test.mjs';
 import '../test/link-hint.test.mjs';
+import '../test/table.test.mjs';
+import '../test/chart.test.mjs';

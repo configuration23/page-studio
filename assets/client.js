@@ -128,11 +128,14 @@
       setGallery(node, value);
     } else if (kind === 'list') {
       setList(node, value);
+    } else if (kind === 'table') {
+      setTable(node, value);
+    } else if (kind === 'chart') {
+      refreshElement(node);
     }
   }
 
-  function setList(node, value) {
-    var list = node.querySelector('.items');
+  function setList(node, value) {    var list = node.querySelector('.items');
     if (!list) return;
     var items = Array.isArray(value) ? value : [];
     list.innerHTML = '';
@@ -150,8 +153,163 @@
     });
   }
 
-  function post(path, body) {
-    return fetch('/api/v1/forms/' + PAGE + path, {
+  function tableNorm(value) {
+    var data = value || {};
+    var columns = Array.isArray(data.columns)
+      ? data.columns
+          .filter(function (column) {
+            return column && typeof column.key === 'string';
+          })
+          .slice(0, 20)
+          .map(function (column) {
+            return {
+              key: column.key,
+              title: typeof column.title === 'string' ? column.title : column.key,
+              align: column.align === 'right' || column.align === 'center' ? column.align : 'left',
+              width: isFinite(Number(column.width)) && column.width ? Number(column.width) : 0,
+              format: typeof column.format === 'string' ? column.format : ''
+            };
+          })
+      : [];
+    var rows = Array.isArray(data.rows)
+      ? data.rows.filter(function (row) {
+          return row && typeof row === 'object';
+        }).slice(0, 500)
+      : [];
+    var total = isFinite(Number(data.total)) && data.total !== null && data.total !== '' ? Number(data.total) : null;
+    return { columns: columns, rows: rows, total: total };
+  }
+
+  function tableCell(value, format) {
+    if (value === null || value === undefined) return '';
+    if (format === 'date') {
+      var date = new Date(String(value));
+      return isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('ru-RU');
+    }
+    if (typeof value === 'boolean') return value ? 'да' : 'нет';
+    return String(value).slice(0, 500);
+  }
+
+  /** Таблица: сортировка и фильтр на клиенте, данные — из значения элемента. */
+  function tableRender(node) {
+    var state = node._tbl;
+    var wrap = node.querySelector('.table-wrap');
+    if (!state || !wrap) return;
+    var data = state.data;
+    var esc = window.PSMarkup ? window.PSMarkup.escape : function (value) { return String(value); };
+
+    if (!data.columns.length) {
+      wrap.innerHTML = '<div class="tbl-empty">' + esc(wrap.getAttribute('data-empty') || 'Пока нет данных') + '</div>';
+      return;
+    }
+
+    var rows = data.rows.slice();
+    var filter = String(state.filter || '').trim().toLowerCase();
+    if (filter) {
+      rows = rows.filter(function (row) {
+        return data.columns.some(function (column) {
+          return tableCell(row[column.key], column.format).toLowerCase().indexOf(filter) >= 0;
+        });
+      });
+    }
+    if (state.sortKey) {
+      var dir = state.sortDir === 'desc' ? -1 : 1;
+      rows.sort(function (a, b) {
+        var left = tableCell(a[state.sortKey], '');
+        var right = tableCell(b[state.sortKey], '');
+        var nl = parseFloat(left);
+        var nr = parseFloat(right);
+        if (!isNaN(nl) && !isNaN(nr)) return (nl - nr) * dir;
+        return left.localeCompare(right, 'ru') * dir;
+      });
+    }
+
+    var head = data.columns
+      .map(function (column) {
+        var arrow = state.sortKey === column.key ? (state.sortDir === 'desc' ? ' ▾' : ' ▴') : '';
+        return (
+          '<th data-key="' + esc(column.key) + '" class="ta-' + column.align + '"' +
+          (column.width ? ' style="width:' + column.width + 'px"' : '') + '>' +
+          esc(column.title || column.key) + arrow + '</th>'
+        );
+      })
+      .join('');
+    var body = rows
+      .map(function (row) {
+        return '<tr>' + data.columns.map(function (column) {
+          return '<td class="ta-' + column.align + '">' + esc(tableCell(row[column.key], column.format)) + '</td>';
+        }).join('') + '</tr>';
+      })
+      .join('');
+    var foot = data.total !== null ? '<div class="tbl-foot">всего: ' + data.total + '</div>' : '';
+
+    wrap.innerHTML =
+      '<div class="tbl-filter"><input type="text" placeholder="фильтр по строкам" value="' + esc(state.filter || '') + '"></div>' +
+      '<table class="tbl"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>' + foot;
+
+    var input = wrap.querySelector('input');
+    if (input) {
+      input.addEventListener('input', function () {
+        state.filter = input.value;
+        tableRender(node);
+        var next = wrap.querySelector('input');
+        if (next) {
+          next.focus();
+          next.setSelectionRange(next.value.length, next.value.length);
+        }
+      });
+    }
+    Array.prototype.forEach.call(wrap.querySelectorAll('th[data-key]'), function (th) {
+      th.addEventListener('click', function () {
+        var key = th.getAttribute('data-key');
+        if (state.sortKey === key) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        else {
+          state.sortKey = key;
+          state.sortDir = 'asc';
+        }
+        tableRender(node);
+      });
+    });
+  }
+
+  function setTable(node, value) {
+    node._tbl = { data: tableNorm(value), sortKey: '', sortDir: 'asc', filter: '' };
+    tableRender(node);
+  }
+
+  /** Начальная отрисовка: сервер уже нарисовал таблицу, клиент добавляет сортировку и фильтр. */
+  function initTables() {
+    Array.prototype.forEach.call(document.querySelectorAll('.table-wrap'), function (wrap) {
+      var script = wrap.querySelector('script.tbl-data');
+      if (!script) return;
+      var node = wrap.closest('.el');
+      if (!node) return;
+      try {
+        node._tbl = { data: tableNorm(JSON.parse(script.textContent)), sortKey: '', sortDir: 'asc', filter: '' };
+        tableRender(node);
+      } catch (err) {
+        /* битые данные не должны ломать страницу */
+      }
+    });
+  }
+
+  /** Схемы и диаграммы рисует сервер: по SSE просим свежую разметку элемента. */
+  function refreshElement(node) {
+    var id = node.getAttribute('data-id');
+    if (!id) return;
+    fetch('/api/v1/forms/' + PAGE + '/elements/' + encodeURIComponent(id) + '/html')
+      .then(function (res) {
+        return res.json();
+      })
+      .then(function (data) {
+        if (data && typeof data.html === 'string') node.innerHTML = data.html;
+      })
+      .catch(function () {
+        /* не обновилось — останется прежняя картинка */
+      });
+  }
+
+  function post(path, body) {    return fetch('/api/v1/forms/' + PAGE + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body || {})
@@ -348,6 +506,8 @@
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') closeHints();
   });
+
+  initTables();
 
   if (window.EventSource) {
     var source = new EventSource('/api/v1/forms/' + PAGE + '/stream');

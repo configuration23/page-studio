@@ -18,7 +18,7 @@ import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
 import { ImageStore } from './store.js';
 import { CallLog } from './log.js';
-import { renderIndex, renderNotFound, renderPage } from './render.js';
+import { renderIndex, renderNotFound, renderPage, tableData, chartData, renderElementBody } from './render.js';
 import { renderAdmin, renderForbidden, renderLogin } from './admin.js';
 import { renderUsersPage } from './userspage.js';
 import { renderSettingsPage } from './settingspage.js';
@@ -356,6 +356,20 @@ function normalizeValue(el: Element, raw: unknown): unknown {
       }
       return { state: status, text: typeof value.text === 'string' ? value.text.slice(0, 300) : '' };
     }
+    case 'chart': {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HttpError(400, `«${el.id}»: ожидал {"rows":[...],"milestones":[...]}`);
+      }
+      const data = chartData(raw);
+      if (data.rows.length === 0) throw new HttpError(400, `«${el.id}»: нужна хотя бы одна строка`);
+      const source = raw as { from?: unknown; to?: unknown };
+      return {
+        from: typeof source.from === 'string' ? source.from : undefined,
+        to: typeof source.to === 'string' ? source.to : undefined,
+        rows: data.rows,
+        milestones: data.milestones,
+      };
+    }
     case 'list': {
       if (!Array.isArray(raw)) throw new HttpError(400, `«${el.id}»: ожидал массив строк`);
       if (raw.length > 100) throw new HttpError(400, `«${el.id}»: не больше 100 строк`);
@@ -363,6 +377,19 @@ function normalizeValue(el: Element, raw: unknown): unknown {
         if (typeof item !== 'string') throw new HttpError(400, `«${el.id}»: только строки`);
         return item.slice(0, 300);
       });
+    }
+    case 'table': {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HttpError(400, `«${el.id}»: ожидал {"columns":[...],"rows":[...]}`);
+      }
+      const source = raw as { columns?: unknown; rows?: unknown };
+      if (!Array.isArray(source.columns)) throw new HttpError(400, `«${el.id}»: columns — массив`);
+      if (!Array.isArray(source.rows)) throw new HttpError(400, `«${el.id}»: rows — массив`);
+      const data = tableData(raw);
+      if (data.columns.length === 0) throw new HttpError(400, `«${el.id}»: нужна хотя бы одна колонка с key`);
+      return data.total === undefined
+        ? { columns: data.columns, rows: data.rows }
+        : { columns: data.columns, rows: data.rows, total: data.total };
     }
     case 'combo': {
       const options = el.props.options ?? [];
@@ -735,6 +762,19 @@ app.post('/api/v1/forms/:slug/values/:id', async (req, reply) => {
   state.set(form, sid, el.id, value);
   log.add({ kind: 'value', page: form.slug, name: `${form.slug}.post_${el.id}`, sid, ok: true });
   return { value };
+});
+
+/** Точечное обновление разметки элемента: нужно схемам и диаграммам по SSE. */
+app.get('/api/v1/forms/:slug/elements/:id/html', async (req) => {
+  const params = req.params as { slug: string; id: string };
+  const form = getForm(params.slug);
+  const el = getElement(form, params.id);
+  const sid = sidFrom(req);
+  if (!sid) throw new HttpError(400, 'нужен sid (cookie ps_sid или ?sid=)');
+  const values = state.values(form, sid);
+  return {
+    html: renderElementBody(el, values[el.id], galleriesOf(form)[el.id] ?? [], comboOptionsOf(form)[el.id]),
+  };
 });
 
 app.post('/api/v1/forms/:slug/events/:id', async (req, reply) => {

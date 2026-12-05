@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEST_FORM = {
   slug: PAGE,
   title: 'Проверка контракта',
-  canvas: { width: 960, height: 800 },
+  canvas: { width: 960, height: 1100 },
   elements: [
     { id: 'prompt', kind: 'memo', x: 40, y: 40, w: 520, h: 120, label: 'Промпт', props: { placeholder: 'что нарисовать' } },
     { id: 'push', kind: 'button', x: 600, y: 40, w: 200, h: 48, label: 'Нарисовать', target: 'demo', props: { primary: true } },
@@ -55,6 +55,8 @@ const TEST_FORM = {
     { id: 'ghost', kind: 'label', x: 40, y: 750, w: 400, h: 40, hidden: true, props: { text: 'скрыто' } },
     { id: 'off', kind: 'button', x: 600, y: 560, w: 200, h: 40, disabled: true, label: 'Неактивна' },
     { id: 'kind', kind: 'combo', x: 600, y: 620, w: 300, h: 40, props: { options: ['Первый', 'Второй'], value: 'Первый' } },
+    { id: 'grid', kind: 'table', x: 40, y: 660, w: 560, h: 130, props: { empty: 'Нет строк' } },
+    { id: 'roadmap', kind: 'chart', x: 40, y: 800, w: 880, h: 240, props: { empty: 'Нет плана' } },
     {
       id: 'docs',
       kind: 'link',
@@ -578,6 +580,59 @@ async function main() {
       'проверка импорта проходит без ошибок',
       dryRun.ok && dryBody.applied === false && (dryBody.report?.errors ?? []).length === 0,
       JSON.stringify(dryBody.report?.errors ?? []),
+    );
+
+    // --- таблица ---------------------------------------------------------------
+    const gridValue = await api(`/api/v1/forms/${PAGE}/values/grid?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({
+        value: {
+          columns: [
+            { key: 'id', title: '№', align: 'right' },
+            { key: 'name', title: 'Имя' },
+          ],
+          rows: [
+            { id: 1, name: 'Первый' },
+            { id: 2, name: 'Второй' },
+          ],
+          total: 2,
+        },
+      }),
+    });
+    check('таблица записывается', gridValue.res.ok, String(gridValue.res.status));
+
+    const pageTable = String((await api(`/p/${PAGE}?sid=${sid}`)).body);
+    check(
+      'таблица на странице',
+      pageTable.includes('Первый') && pageTable.includes('data-key="id"') && pageTable.includes('всего: 2'),
+    );
+
+    // --- диаграмма -------------------------------------------------------------
+    const chartValue = await api(`/api/v1/forms/${PAGE}/values/roadmap?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({
+        value: {
+          from: '2026-01-01',
+          to: '2026-06-30',
+          rows: [{ title: 'Разработка', bars: [{ title: 'Спринт 1', start: '2026-01-10', end: '2026-03-01', progress: 0.5 }] }],
+          milestones: [{ date: '2026-05-01', title: 'Релиз' }],
+        },
+      }),
+    });
+    check('диаграмма записывается', chartValue.res.ok, String(chartValue.res.status));
+
+    const pageChart = String((await api(`/p/${PAGE}?sid=${sid}`)).body);
+    check(
+      'диаграмма на странице',
+      pageChart.includes('<svg class="chart"') && pageChart.includes('Разработка') && pageChart.includes('Релиз'),
+    );
+
+    const elementHtml = await api(`/api/v1/forms/${PAGE}/elements/roadmap/html?sid=${sid}`);
+    check(
+      'элемент обновляется точечно',
+      elementHtml.res.ok && String(elementHtml.body.html || '').includes('<svg class="chart"'),
     );
 
     // --- пользователи, вход и доступ -------------------------------------------

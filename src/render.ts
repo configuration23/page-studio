@@ -112,6 +112,227 @@ function markupToHtml(source: string, startLevel = 2): string {
   return out.join('\n');
 }
 
+type TableColumn = { key: string; title?: string; align?: string; width?: number; format?: string };
+type TableValue = { columns?: TableColumn[]; rows?: Array<Record<string, unknown>>; total?: number };
+
+/** Приводим данные таблицы к безопасному виду: без доверия к тому, что прислал бэкенд. */
+export function tableData(value: unknown): {
+  columns: TableColumn[];
+  rows: Array<Record<string, unknown>>;
+  total?: number;
+} {
+  const data = (value ?? {}) as TableValue;
+  const columns = Array.isArray(data.columns)
+    ? data.columns
+        .filter((column) => column && typeof column.key === 'string')
+        .slice(0, 20)
+        .map((column) => ({
+          key: column.key,
+          title: typeof column.title === 'string' ? column.title : column.key,
+          align: column.align === 'right' || column.align === 'center' ? column.align : 'left',
+          width: Number.isFinite(Number(column.width)) ? Number(column.width) : undefined,
+          format: typeof column.format === 'string' ? column.format : undefined,
+        }))
+    : [];
+  const rows = Array.isArray(data.rows)
+    ? data.rows.filter((row) => row && typeof row === 'object').slice(0, 500)
+    : [];
+  const total = Number.isFinite(Number(data.total)) ? Number(data.total) : undefined;
+  return { columns, rows, total };
+}
+
+export function tableCell(value: unknown, format?: string): string {
+  if (value === null || value === undefined) return '';
+  if (format === 'date') {
+    const date = new Date(String(value));
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('ru-RU');
+  }
+  if (typeof value === 'boolean') return value ? 'да' : 'нет';
+  return String(value).slice(0, 500);
+}
+
+/** Разметка таблицы: та же логика повторяется в assets/client.js для живых обновлений. */
+function tableHtml(value: unknown): string {
+  const { columns, rows, total } = tableData(value);
+  if (columns.length === 0) return '';
+  const head = columns
+    .map(
+      (column) =>
+        `<th data-key="${escapeHtml(column.key)}" class="ta-${column.align}"${
+          column.width ? ` style="width:${column.width}px"` : ''
+        }>${escapeHtml(column.title ?? column.key)}</th>`,
+    )
+    .join('');
+  const body = rows
+    .map(
+      (row) =>
+        `<tr>${columns
+          .map(
+            (column) =>
+              `<td class="ta-${column.align}">${escapeHtml(tableCell(row[column.key], column.format))}</td>`,
+          )
+          .join('')}</tr>`,
+    )
+    .join('');
+  const foot = total !== undefined ? `<div class="tbl-foot">всего: ${total}</div>` : '';
+  return `<div class="tbl-filter"><input type="text" placeholder="фильтр по строкам" aria-label="фильтр"></div><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${foot}`;
+}
+
+export type ChartBar = {
+  id?: string;
+  title?: string;
+  start?: string;
+  end?: string;
+  progress?: number;
+  color?: string;
+};
+export type ChartRow = { id?: string; title?: string; bars?: ChartBar[] };
+export type ChartMilestone = { date?: string; title?: string };
+
+const CHART_COLORS = ['#4f8cff', '#2ea043', '#d29922', '#a371f7', '#f85149', '#39c5cf'];
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Дорожная карта: приводим данные к безопасному виду и считаем границы. */
+export function chartData(value: unknown): {
+  from: number;
+  to: number;
+  rows: ChartRow[];
+  milestones: ChartMilestone[];
+} {
+  const data = (value ?? {}) as {
+    from?: string;
+    to?: string;
+    rows?: ChartRow[];
+    milestones?: ChartMilestone[];
+  };
+  const rows = (Array.isArray(data.rows) ? data.rows : [])
+    .filter((row) => row && typeof row === 'object')
+    .slice(0, 50)
+    .map((row) => ({
+      id: typeof row.id === 'string' ? row.id : undefined,
+      title: typeof row.title === 'string' ? row.title.slice(0, 80) : '',
+      bars: (Array.isArray(row.bars) ? row.bars : [])
+        .filter((bar) => bar && typeof bar === 'object')
+        .slice(0, 20)
+        .map((bar) => ({
+          id: typeof bar.id === 'string' ? bar.id : undefined,
+          title: typeof bar.title === 'string' ? bar.title.slice(0, 120) : '',
+          start: typeof bar.start === 'string' ? bar.start : '',
+          end: typeof bar.end === 'string' ? bar.end : '',
+          progress: Number.isFinite(Number(bar.progress)) ? Math.min(1, Math.max(0, Number(bar.progress))) : 0,
+          color: typeof bar.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(bar.color) ? bar.color : '',
+        })),
+    }));
+
+  const stamps: number[] = [];
+  for (const row of rows) {
+    for (const bar of row.bars) {
+      const start = Date.parse(bar.start);
+      const end = Date.parse(bar.end);
+      if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+        stamps.push(start, end);
+      }
+    }
+  }
+  const milestones = (Array.isArray(data.milestones) ? data.milestones : [])
+    .filter((item) => item && typeof item === 'object' && Number.isFinite(Date.parse(String(item.date))))
+    .slice(0, 30)
+    .map((item) => ({ date: String(item.date), title: typeof item.title === 'string' ? item.title.slice(0, 80) : '' }));
+
+  let from = Date.parse(String(data.from));
+  let to = Date.parse(String(data.to));
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    if (stamps.length === 0) return { from: 0, to: 0, rows: [], milestones };
+    from = Math.min(...stamps);
+    to = Math.max(...stamps);
+  }
+  if (to - from < 7 * DAY) to = from + 7 * DAY;
+  return { from: from - 2 * DAY, to: to + 2 * DAY, rows, milestones };
+}
+
+function chartSvg(value: unknown, width: number, height: number): string {
+  const data = chartData(value);
+  if (data.rows.length === 0) return '';
+  const padLeft = Math.min(190, Math.round(width * 0.3));
+  const padRight = 16;
+  const padTop = 30;
+  const padBottom = 20;
+  const plotW = Math.max(60, width - padLeft - padRight);
+  const rowH = Math.max(16, Math.min(38, (height - padTop - padBottom) / data.rows.length));
+  const x = (stamp: number): number => padLeft + ((stamp - data.from) / (data.to - data.from)) * plotW;
+
+  const parts: string[] = [];
+
+  // сетка по месяцам
+  const cursor = new Date(data.from);
+  cursor.setDate(1);
+  cursor.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 60; i += 1) {
+    const stamp = cursor.getTime();
+    if (stamp > data.to) break;
+    if (stamp >= data.from) {
+      const lineX = Math.round(x(stamp));
+      parts.push(`<line x1="${lineX}" y1="${padTop}" x2="${lineX}" y2="${height - padBottom}" class="grid"/>`);
+      parts.push(
+        `<text x="${lineX + 3}" y="${padTop - 8}" class="axis">${MONTHS[cursor.getMonth()]}${cursor.getMonth() === 0 ? ` ${cursor.getFullYear()}` : ''}</text>`,
+      );
+    }
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+
+  // линия «сегодня»
+  const today = Date.now();
+  if (today >= data.from && today <= data.to) {
+    const todayX = Math.round(x(today));
+    parts.push(`<line x1="${todayX}" y1="${padTop}" x2="${todayX}" y2="${height - padBottom}" class="today"/>`);
+  }
+
+  // вехи
+  for (const milestone of data.milestones) {
+    const stamp = Date.parse(milestone.date ?? '');
+    if (!Number.isFinite(stamp) || stamp < data.from || stamp > data.to) continue;
+    const markX = x(stamp);
+    parts.push(
+      `<g class="milestone"><path d="M${markX} ${padTop - 14} l5 5 -5 5 -5 -5 z"><title>${escapeHtml(milestone.title || milestone.date)}</title></path></g>`,
+    );
+  }
+
+  // строки и полосы
+  data.rows.forEach((row, rowIndex) => {
+    const top = padTop + rowIndex * rowH;
+    const mid = top + rowH / 2;
+    parts.push(
+      `<text x="8" y="${mid + 4}" class="row-title">${escapeHtml((row.title ?? '').slice(0, 26))}</text>`,
+    );
+    row.bars?.forEach((bar, barIndex) => {
+      const start = Date.parse(bar.start ?? '');
+      const end = Date.parse(bar.end ?? '');
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
+      const x1 = x(start);
+      const x2 = Math.max(x1 + 3, x(end));
+      const color = bar.color || CHART_COLORS[(rowIndex + barIndex) % CHART_COLORS.length];
+      const barHeight = Math.max(8, Math.min(16, rowH - 8));
+      const y = mid - barHeight / 2;
+      parts.push(
+        `<g class="bar"><rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}" opacity="0.35"><title>${escapeHtml(
+          `${bar.title || ''} ${bar.start} — ${bar.end}`,
+        )}</title></rect>`,
+      );
+      if (bar.progress && bar.progress > 0) {
+        parts.push(
+          `<rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${((x2 - x1) * bar.progress).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}"><title>${escapeHtml(
+            `${Math.round(bar.progress * 100)}%`,
+          )}</title></rect>`,
+        );
+      }
+      parts.push(`</g>`);
+    });
+  });
+
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Дорожная карта">${parts.join('')}</svg>`;
+}
+
 function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOptions?: string[]): string {
   const p = el.props;
   const label = el.label ? `<div class="cap">${escapeHtml(el.label)}</div>` : '';
@@ -167,6 +388,17 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       const trigger = p.trigger ?? 'hover';
       const text = escapeHtml(p.text ?? el.label ?? 'Подсказка');
       return `<span class="hint-wrap hint-${place}" data-trigger="${trigger}"><button type="button" class="hint-mark" aria-label="Подсказка" aria-expanded="false">?</button><span class="hint-body" role="tooltip">${text}</span></span>`;
+    }
+    case 'table': {
+      const empty = escapeHtml(p.empty ?? 'Пока нет данных');
+      const html = tableHtml(value);
+      const payload = JSON.stringify(tableData(value)).replace(/</g, '\\u003c');
+      return `<div class="table-wrap" data-empty="${empty}"><script type="application/json" class="tbl-data">${payload}</script>${html || `<div class="tbl-empty">${empty}</div>`}</div>`;
+    }
+    case 'chart': {
+      const svg = chartSvg(value, Math.max(200, el.w), Math.max(80, el.h));
+      const empty = escapeHtml(p.empty ?? 'Пока нет данных');
+      return svg ? `<div class="chart-wrap">${svg}</div>` : `<div class="chart-empty">${empty}</div>`;
     }
     case 'image': {
       const imageValue = value as ImageValue;
@@ -251,6 +483,16 @@ function renderElement(
 }
 
 export type UiState = { hidden: string[]; disabled: string[] };
+
+/** Внутренняя разметка элемента — для точечного обновления по SSE. */
+export function renderElementBody(
+  el: Element,
+  value: unknown,
+  items: GalleryItem[],
+  comboOptions?: string[],
+): string {
+  return renderInner(el, value, items, comboOptions);
+}
 
 export type PageOptions = {
   footer?: string;
@@ -415,22 +657,7 @@ ${CSS}
 .card-state.state-stale i { background: #d29922; }
 .card-state.state-off i { background: #6b7787; }
 .access-note { margin-top: 6px; font-size: 11px; color: #7d8794; }
-.hint-wrap { position: relative; display: inline-flex; align-items: center; }
-.hint-mark { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #3d5a86; background: #1b2432;
-  color: #9ec1ff; font: 600 12px/1 inherit; cursor: pointer; }
-.hint-mark:hover { border-color: #4f8cff; }
-.hint-body { position: absolute; z-index: 40; width: max-content; max-width: 280px; padding: 8px 10px;
-  border-radius: 8px; background: #121722; border: 1px solid #2b3749; color: #d7dee7; font-size: 12px;
-  line-height: 1.45; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); display: none; text-align: left; }
-.hint-wrap:hover .hint-body,
-.hint-wrap:focus-within .hint-body,
-.hint-wrap.is-open .hint-body { display: block; }
-.hint-wrap[data-trigger="click"]:hover .hint-body { display: none; }
-.hint-wrap[data-trigger="click"].is-open .hint-body { display: block; }
-.hint-top .hint-body { bottom: 28px; left: 50%; transform: translateX(-50%); }
-.hint-bottom .hint-body { top: 28px; left: 50%; transform: translateX(-50%); }
-.hint-right .hint-body { left: 30px; top: 50%; transform: translateY(-50%); }
-.hint-left .hint-body { right: 30px; top: 50%; transform: translateY(-50%); }
+
 .index .admin { margin-top: 28px; font-size: 13px; }
 .index .admin a { color: var(--muted); }
 

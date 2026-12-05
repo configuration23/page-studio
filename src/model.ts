@@ -15,6 +15,8 @@ export const KINDS = [
   'onload',
   'link',
   'hint',
+  'table',
+  'chart',
 ] as const;
 
 export type Kind = (typeof KINDS)[number];
@@ -29,6 +31,8 @@ export const VALUE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
   'gallery',
   'list',
   'status',
+  'table',
+  'chart',
 ]);
 
 export const EVENTS_OF: Partial<Record<Kind, readonly string[]>> = {
