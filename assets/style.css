@@ -397,3 +397,43 @@ a.img-open { color: inherit; }
 .crumbs a:hover { color: var(--text); }
 .crumbs .sep { opacity: 0.6; }
 .crumbs [aria-current] { color: var(--text); }
+
+/* узкий экран: автопоток, элементы в одну колонку в визуальном порядке */
+@media (max-width: 760px) {
+  .wrap { padding: 16px 12px 40px; max-width: none; }
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .canvas {
+    width: 100% !important;
+    height: auto !important;
+    box-sizing: border-box;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background-image: none;
+  }
+  .canvas .el {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: var(--h, 48px);
+  }
+  .canvas .el.k-onload { display: none !important; }
+  .canvas .el > .txt,
+  .canvas .el > .inp,
+  .canvas .el > .memo,
+  .canvas .el > .btn,
+  .canvas .el > .imgbox,
+  .canvas .el > .gal,
+  .canvas .el > .items,
+  .canvas .el > .badge,
+  .canvas .el > .hint-wrap,
+  .canvas .el > .table-wrap,
+  .canvas .el > .chart-wrap { width: 100%; box-sizing: border-box; }
+  .canvas .el .imgbox img { max-width: 100%; height: auto; }
+  .canvas .el .table-wrap,
+  .canvas .el .chart-wrap { overflow-x: auto; }
+  .canvas .el .gal { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+}

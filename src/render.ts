@@ -475,6 +475,7 @@ function renderElement(
     `top:${el.y}px`,
     `width:${el.w}px`,
     `height:${el.h}px`,
+    `--h:${el.h}px`,
     // триггер открытия на странице не виден: он только отправляет событие
     isOnload ? 'display:none' : '',
   ]
@@ -523,7 +524,9 @@ export function renderPage(
   const bottom = Math.max(...form.elements.map((el) => el.y + el.h), 320);
   const height = form.canvas.height ?? bottom + 40;
 
-  const elements = form.elements
+  // порядок в DOM — визуальный: так на узком экране автопоток идёт сверху вниз, слева направо
+  const elements = [...form.elements]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((el) =>
       renderElement(el, values[el.id], galleries[el.id] ?? [], options.ui, options.comboOptions?.[el.id]),
     )
