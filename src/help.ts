@@ -246,12 +246,106 @@ function writeExample(kind: Kind): string {
           ? '{ "value": { "state": "running", "text": "работаю" } }'
           : kind === 'label'
             ? '{ "value": "текст до 20 000 символов" }'
-            : '{ "value": "значение" }';
+            : kind === 'chart'
+              ? CHART_SAMPLE
+              : kind === 'table'
+                ? TABLE_SAMPLE
+                : '{ "value": "значение" }';
   return [
     'curl -X POST "<портал>/api/v1/forms/<страница>/values/<id>?sid=<sid>" \\',
     '  -H "Authorization: Bearer <PORTAL_TOKEN>" \\',
     '  -H "Content-Type: application/json" \\',
     `  -d '${body}'`,
+  ].join('\n');
+}
+
+/** Тело для диаграммы: ровно то, что понимает элемент. */
+const CHART_SAMPLE = [
+  '{',
+  '  "value": {',
+  '    "from": "2026-01-01",',
+  '    "to": "2026-06-30",',
+  '    "rows": [',
+  '      {',
+  '        "title": "Разработка",',
+  '        "bars": [',
+  '          { "title": "Спринт 1", "start": "2026-01-10", "end": "2026-03-01", "progress": 0.5 },',
+  '          { "title": "Спринт 2", "start": "2026-03-01", "end": "2026-05-15",',
+  '            "progress": 0.2, "color": "#2ea043" }',
+  '        ]',
+  '      },',
+  '      { "title": "Тесты", "bars": [{ "title": "Регресс", "start": "2026-05-01", "end": "2026-06-20" }] }',
+  '    ],',
+  '    "milestones": [',
+  '      { "date": "2026-05-01", "title": "Релиз" },',
+  '      { "date": "2026-06-15", "title": "Защита" }',
+  '    ]',
+  '  }',
+  '}',
+].join('\n');
+
+const TABLE_SAMPLE = [
+  '{',
+  '  "value": {',
+  '    "columns": [',
+  '      { "key": "name", "title": "Имя" },',
+  '      { "key": "status", "title": "Статус", "align": "left" },',
+  '      { "key": "sum", "title": "Сумма", "align": "right" }',
+  '    ],',
+  '    "rows": [',
+  '      { "name": "Заявка 1", "status": "в работе", "sum": 1200 },',
+  '      { "name": "Заявка 2", "status": "закрыта", "sum": 800 }',
+  '    ],',
+  '    "total": 2',
+  '  }',
+  '}',
+].join('\n');
+
+function chartHowTo(): string {
+  const fieldRows: Array<[string, string]> = [
+    ['from', 'начало шкалы, YYYY-MM-DD; можно не задавать — посчитается по полосам'],
+    ['to', 'конец шкалы, YYYY-MM-DD; если не разобралось или раньше from — посчитается по полосам'],
+    ['rows[].title', 'подпись строки (потока), до 80 символов'],
+    ['rows[].bars[].title', 'подпись полосы, до 120 символов'],
+    ['rows[].bars[].start', 'начало полосы, YYYY-MM-DD или полный ISO'],
+    ['rows[].bars[].end', 'конец полосы; если end раньше start, полоса не рисуется'],
+    ['rows[].bars[].progress', 'заливка от 0 до 1: 0.5 — половина'],
+    ['rows[].bars[].color', 'цвет вида #2ea043; без него — из палитры'],
+    ['milestones[].date', 'дата вехи, YYYY-MM-DD'],
+    ['milestones[].title', 'подпись вехи, до 80 символов'],
+  ];
+  const fields = fieldRows
+    .map(([name, desc]) => `<tr><td><code>${esc(name)}</code></td><td>${esc(desc)}</td></tr>`)
+    .join('');
+
+  const curl = [
+    'curl -X POST "<портал>/api/v1/forms/<страница>/values/<id>?sid=<sid>" \\',
+    '  -H "Authorization: Bearer <PORTAL_TOKEN>" \\',
+    '  -H "Content-Type: application/json" \\',
+    `  -d '${CHART_SAMPLE}'`,
+  ].join('\n');
+
+  return [
+    '<h3>Что положить в тело</h3>',
+    '<p>Тело запроса — один объект <code>{ "value": { … } }</code>. Внутри: <code>from</code>, <code>to</code>,',
+    '<code>rows</code> и <code>milestones</code>. Каждый POST заменяет данные целиком, поэтому присылайте',
+    'весь набор, а не одну полосу.</p>',
+    `<table>${fields}</table>`,
+    '<h3>Пример целиком</h3>',
+    `<pre>${esc(curl)}</pre>`,
+    '<h3>Как это работает</h3>',
+    '<ul>',
+    '<li>Шкала — месяцы; по краям диапазона добавляется по два дня. Без <code>from</code>/<code>to</code>',
+    'диапазон считается по полосам, минимум — неделя.</li>',
+    '<li>Полосы за пределами диапазона обрезаются, вехи вне диапазона не видны. Линия «сегодня»',
+    'рисуется, только если сегодня попадает в диапазон.</li>',
+    '<li>Ограничения: строк до 50, полос в строке до 20, вех до 30. Лишнее отбрасывается молча.</li>',
+    '<li>Значение привязано к сессии посетителя (<code>sid</code>). После записи страница обновляется',
+    'по SSE — перезагружать её не нужно.</li>',
+    '<li>Если диаграмма должна заполняться при открытии, добавьте элемент «Открытие» с событием',
+    '<code>on_open</code> и в ответ на событие запишите значение в <code>sid</code> из его тела.</li>',
+    '<li>Пока данных нет, показывается текст из свойства «пусто» — по умолчанию «Пока нет данных».</li>',
+    '</ul>',
   ].join('\n');
 }
 
@@ -269,7 +363,7 @@ function kindSection(kind: Kind): string {
   const pitfalls = (entry.pitfalls ?? [])
     .map(([code, text]) => `<tr><td><code>${esc(code)}</code></td><td>${esc(text)}</td></tr>`)
     .join('');
-  const write = writeExample(kind);
+  const write = kind === 'chart' ? '' : writeExample(kind);
 
   return [
     `<section id="${kindAnchor(kind)}">`,
@@ -278,6 +372,7 @@ function kindSection(kind: Kind): string {
     props ? `<h3>Свойства</h3><table>${props}</table>` : '',
     methods ? `<h3>Методы</h3><table><tr><th>что</th><th>метод</th><th>вызов</th></tr>${methods}</table>` : `<h3>Методы</h3><p>Элемент только показывает — методов нет.</p>`,
     write ? `<h3>Как записать</h3><pre>${esc(write)}</pre>` : '',
+    kind === 'chart' ? chartHowTo() : '',
     kind === 'combo'
       ? `<h3>Как заменить варианты</h3><pre>${esc(
           [
