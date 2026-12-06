@@ -769,31 +769,43 @@ ${CSS}
 .index.view-rows .page .slug { font-size: 10px; }
 .index.view-rows .card-state { margin-top: 6px; }
 
-/* вид списка: компактный — три фиксированные колонки, чтобы счётчик не «плясал» */
+/* вид списка: компактный — счётчик по центру строки, статус справа */
 .index.view-compact .list { gap: 4px; }
 .index.view-compact .page {
   padding: 8px 12px;
   border-radius: 8px;
   box-shadow: none;
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 110px 150px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   column-gap: 12px;
 }
 .index.view-compact .page:hover { transform: none; box-shadow: none; background: #eef1f6; }
 .index.view-compact .page .slug,
 .index.view-compact .page p { display: none; }
-.index.view-compact .page-logo { grid-column: 1; display: block; width: 24px; height: 24px; margin: 0; }
+.index.view-compact .page-logo {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+.index.view-compact .page:has(.page-logo) h2 { padding-left: 36px; }
 .index.view-compact .page h2 {
-  grid-column: 2;
+  grid-column: 1;
   font-size: 14px;
   margin: 0;
+  padding-left: 36px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.index.view-compact .page .meta { grid-column: 3; margin: 0; text-align: center; white-space: nowrap; }
-.index.view-compact .card-state { grid-column: 4; margin: 0; justify-content: flex-end; white-space: nowrap; }
+.index.view-compact .page .meta { grid-column: 2; margin: 0; text-align: center; white-space: nowrap; }
+.index.view-compact .card-state { grid-column: 3; margin: 0; justify-content: flex-end; white-space: nowrap; }
 </style>
 </head>
 <body>

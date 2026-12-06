@@ -7,11 +7,11 @@ const items = [
   { slug: 'b', title: 'Очень длинное название страницы', elements: 12, href: '/p/b' },
 ];
 
-test('компактный список: счётчик в фиксированной колонке', () => {
+test('компактный список: счётчик по центру строки', () => {
   const html = renderIndex(items, 'compact', {});
-  assert.ok(html.includes('grid-template-columns: auto minmax(0, 1fr) 110px 150px'));
-  assert.ok(html.includes('.index.view-compact .page .meta { grid-column: 3;'));
-  assert.ok(html.includes('.index.view-compact .card-state { grid-column: 4;'));
+  assert.ok(html.includes('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)'));
+  assert.ok(html.includes('.index.view-compact .page .meta { grid-column: 2;'));
+  assert.ok(html.includes('.index.view-compact .card-state { grid-column: 3;'));
 });
 
 test('компактный список: счётчик и статус в разметке', () => {
