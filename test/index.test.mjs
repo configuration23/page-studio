@@ -19,3 +19,15 @@ test('компактный список: счётчик и статус в ра�
   assert.ok(html.includes('12 элемент(ов)'));
   assert.ok(html.includes('card-state'));
 });
+
+test('карточка: логотип справа сверху, текст слева', () => {
+  const html = renderIndex(
+    [{ slug: 'a', title: 'A', elements: 1, logo: 'a-12345678.png', href: '/p/a' }],
+    'cards',
+    {},
+  );
+  assert.ok(html.includes('grid-template-areas'));
+  assert.ok(html.includes('"slug logo"'));
+  assert.ok(html.includes('.index.view-cards .page-logo {'));
+  assert.ok(html.includes('grid-row: 1 / span 3'));
+});

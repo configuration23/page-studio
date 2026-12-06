@@ -730,11 +730,31 @@ ${CSS}
   gap: 16px;
 }
 .index.view-cards .page {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-areas:
+    "slug logo"
+    "title logo"
+    "lead logo"
+    "meta meta"
+    "state state";
+  column-gap: 12px;
   aspect-ratio: 1 / 1;
   padding: 16px 18px;
   overflow: hidden;
+}
+.index.view-cards .page .slug { grid-area: slug; }
+.index.view-cards .page h2 { grid-area: title; }
+.index.view-cards .page p { grid-area: lead; }
+.index.view-cards .page .meta { grid-area: meta; }
+.index.view-cards .page .card-state { grid-area: state; margin-top: 8px; }
+.index.view-cards .page-logo {
+  grid-area: logo;
+  grid-row: 1 / span 3;
+  align-self: start;
+  justify-self: end;
+  margin: 0;
 }
 .index.view-cards .page h2 {
   font-size: 17px;
