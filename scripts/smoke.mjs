@@ -619,10 +619,19 @@ async function main() {
       headers: json,
       body: JSON.stringify({
         value: {
-          from: '2026-01-01',
-          to: '2026-06-30',
-          rows: [{ title: 'Разработка', bars: [{ title: 'Спринт 1', start: '2026-01-10', end: '2026-03-01', progress: 0.5 }] }],
-          milestones: [{ date: '2026-05-01', title: 'Релиз' }],
+          sections: [{ id: 's1', title: 'Разработка' }],
+          tasks: [
+            {
+              id: 't1',
+              section: 's1',
+              title: 'Спринт 1',
+              start: '2026-01-10',
+              end: '2026-03-01',
+              progress: 50,
+              status: 'active',
+            },
+          ],
+          milestones: [{ id: 'm1', date: '2026-05-01', title: 'Релиз' }],
         },
       }),
     });
@@ -631,7 +640,11 @@ async function main() {
     const pageChart = String((await api(`/p/${PAGE}?sid=${sid}`)).body);
     check(
       'диаграмма на странице',
-      pageChart.includes('<svg class="chart"') && pageChart.includes('Разработка') && pageChart.includes('Релиз') && pageChart.includes('План проекта'),
+      pageChart.includes('<svg class="chart"') &&
+        pageChart.includes('Разработка') &&
+        pageChart.includes('Спринт 1') &&
+        pageChart.includes('Релиз') &&
+        pageChart.includes('План проекта'),
     );
 
     const elementHtml = await api(`/api/v1/forms/${PAGE}/elements/roadmap/html?sid=${sid}`);
@@ -642,34 +655,58 @@ async function main() {
 
     const chartGet = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
     check(
-      'диаграмма: версия и строки',
-      chartGet.res.ok && Boolean(chartGet.body.version) && chartGet.body.value.rows.length === 1,
+      'диаграмма: версия, секции и задачи',
+      chartGet.res.ok &&
+        Boolean(chartGet.body.version) &&
+        chartGet.body.value.sections.length === 1 &&
+        chartGet.body.value.tasks.length === 1,
     );
 
     const chartDry = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/ops?sid=${sid}&dry=1`, {
       method: 'POST',
       headers: json,
-      body: JSON.stringify({ ops: [{ op: 'milestone.add', date: '2026-06-15', title: 'Демо' }] }),
+      body: JSON.stringify({
+        ops: [
+          { op: 'task.add', section: 'Тесты', title: 'Регресс', start: '2026-06-01', durationDays: 5 },
+        ],
+      }),
     });
     check(
       'диаграмма: примерка не пишет',
-      chartDry.res.ok && chartDry.body.dry === true && chartDry.body.value.milestones.length === 2,
+      chartDry.res.ok &&
+        chartDry.body.dry === true &&
+        chartDry.body.value.tasks.length === 2 &&
+        chartDry.body.value.sections.length === 2,
     );
 
     const chartOps = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/ops?sid=${sid}`, {
       method: 'POST',
       headers: json,
-      body: JSON.stringify({ ops: [{ op: 'milestone.add', date: '2026-06-15', title: 'Демо' }] }),
+      body: JSON.stringify({
+        ops: [
+          { op: 'task.add', section: 'Тесты', title: 'Регресс', start: '2026-06-01', durationDays: 5 },
+        ],
+      }),
     });
     check(
       'диаграмма: правка по частям',
-      chartOps.res.ok && chartOps.body.value.milestones.some((item) => item.title === 'Демо'),
+      chartOps.res.ok &&
+        chartOps.body.value.tasks.some((item) => item.title === 'Регресс') &&
+        chartOps.body.value.sections.some((item) => item.title === 'Тесты'),
     );
 
-    const chartRows = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/rows?sid=${sid}`);
+    const chartSections = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/sections?sid=${sid}`);
     check(
-      'диаграмма: список строк',
-      chartRows.res.ok && chartRows.body.rows.length === 1 && Boolean(chartRows.body.rows[0].id),
+      'диаграмма: список секций',
+      chartSections.res.ok &&
+        chartSections.body.sections.length === 2 &&
+        Boolean(chartSections.body.sections[0].id),
+    );
+
+    const chartTasks = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/tasks?sid=${sid}`);
+    check(
+      'диаграмма: список задач',
+      chartTasks.res.ok && chartTasks.body.tasks.length === 2 && Boolean(chartTasks.body.tasks[0].id),
     );
 
     await Promise.all(
@@ -705,7 +742,7 @@ async function main() {
     const chartParallel = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
     check(
       'диаграмма: параллельные правки не теряются',
-      chartParallel.res.ok && chartParallel.body.value.milestones.length === 5,
+      chartParallel.res.ok && chartParallel.body.value.milestones.length === 4,
       `вех: ${chartParallel.body?.value?.milestones?.length}`,
     );
 

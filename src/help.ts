@@ -150,14 +150,14 @@ const HELP: Record<Kind, Entry> = {
   },
   chart: {
     name: 'Диаграмма',
-    what: 'Дорожная карта: строки-потоки, полосы со сроками и процентом, вехи. Данные — значение от бэкенда, рисуется SVG, обновляется по SSE. Для полноценного Ганта с зависимостями пока не годится.',
+    what: 'Дорожная карта: секции-полосы, задачи со сроками, процентом и статусом, вехи. Данные — значение от бэкенда: плоский список задач, каждая ссылается на секцию по id или названию. Рисуется SVG, обновляется по SSE. Зависимости хранятся, но стрелки — вторым шагом.',
     props: [
       ['подпись', 'название диаграммы, показывается над ней'],
       ['пусто', 'что показать, пока данных нет'],
     ],
     pitfalls: [
-      ['пусто', 'нет ни одной строки с полосами или даты не разобрались'],
-      ['400', 'значение не объект: ожидается { rows, milestones }'],
+      ['пусто', 'нет ни одной задачи и вехи или даты не разобрались'],
+      ['400', 'значение не объект: ожидается { sections, tasks, milestones }'],
     ],
   },
   spoiler: {
@@ -264,22 +264,19 @@ function writeExample(kind: Kind): string {
 const CHART_SAMPLE = [
   '{',
   '  "value": {',
-  '    "from": "2026-01-01",',
-  '    "to": "2026-06-30",',
-  '    "rows": [',
-  '      {',
-  '        "title": "Разработка",',
-  '        "bars": [',
-  '          { "title": "Спринт 1", "start": "2026-01-10", "end": "2026-03-01", "progress": 0.5 },',
-  '          { "title": "Спринт 2", "start": "2026-03-01", "end": "2026-05-15",',
-  '            "progress": 0.2, "color": "#2ea043" }',
-  '        ]',
-  '      },',
-  '      { "title": "Тесты", "bars": [{ "title": "Регресс", "start": "2026-05-01", "end": "2026-06-20" }] }',
+  '    "sections": [',
+  '      { "id": "sprint-1", "title": "Спринт 1" },',
+  '      { "id": "sprint-2", "title": "Спринт 2" }',
+  '    ],',
+  '    "tasks": [',
+  '      { "id": "api", "section": "Спринт 1", "title": "API заявок",',
+  '        "start": "2026-01-05", "end": "2026-01-16", "progress": 100, "status": "done" },',
+  '      { "id": "ui", "section": "Спринт 2", "title": "Интерфейс",',
+  '        "start": "2026-01-19", "durationDays": 10, "progress": 40, "status": "active",',
+  '        "deps": ["api"], "owner": "Аня" }',
   '    ],',
   '    "milestones": [',
-  '      { "date": "2026-05-01", "title": "Релиз" },',
-  '      { "date": "2026-06-15", "title": "Защита" }',
+  '      { "id": "demo", "date": "2026-01-30", "title": "Демо" }',
   '    ]',
   '  }',
   '}',
@@ -304,16 +301,23 @@ const TABLE_SAMPLE = [
 
 function chartHowTo(): string {
   const fieldRows: Array<[string, string]> = [
-    ['from', 'начало шкалы, YYYY-MM-DD; можно не задавать — посчитается по полосам'],
-    ['to', 'конец шкалы, YYYY-MM-DD; если не разобралось или раньше from — посчитается по полосам'],
-    ['rows[].title', 'подпись строки (потока), до 80 символов'],
-    ['rows[].bars[].title', 'подпись полосы, до 120 символов'],
-    ['rows[].bars[].start', 'начало полосы, YYYY-MM-DD или полный ISO'],
-    ['rows[].bars[].end', 'конец полосы; если end раньше start, полоса не рисуется'],
-    ['rows[].bars[].progress', 'заливка от 0 до 1: 0.5 — половина'],
-    ['rows[].bars[].color', 'цвет вида #2ea043; без него — из палитры'],
+    ['from', 'начало шкалы, YYYY-MM-DD; можно не задавать — посчитается по задачам'],
+    ['to', 'конец шкалы, YYYY-MM-DD; если не разобралось или раньше from — посчитается по задачам'],
+    ['sections[].id', 'id секции (полосы): sprint-1; можно не задавать — выдастся s1'],
+    ['sections[].title', 'название секции, до 80 символов'],
+    ['tasks[].id', 'id задачи: api; можно не задавать — выдастся t1'],
+    ['tasks[].section', 'id или название секции; неизвестное название создаст секцию'],
+    ['tasks[].title', 'название задачи, до 120 символов'],
+    ['tasks[].start', 'начало задачи, YYYY-MM-DD'],
+    ['tasks[].end', 'конец задачи; вместо него можно durationDays'],
+    ['tasks[].durationDays', 'длина задачи в днях: end = start + N'],
+    ['tasks[].progress', 'готовность 0–100'],
+    ['tasks[].status', 'planned, active, done, risk, blocked; done даёт 100'],
+    ['tasks[].deps', 'id задач-предшественников; стрелки — вторым шагом'],
+    ['tasks[].owner', 'кто делает, до 80 символов; виден в подсказке'],
+    ['tasks[].color', 'цвет вида #2ea043; без него — по статусу'],
     ['milestones[].date', 'дата вехи, YYYY-MM-DD'],
-    ['milestones[].title', 'подпись вехи, до 80 символов'],
+    ['milestones[].title', 'подпись вехи, до 120 символов'],
   ];
   const fields = fieldRows
     .map(([name, desc]) => `<tr><td><code>${esc(name)}</code></td><td>${esc(desc)}</td></tr>`)
@@ -328,28 +332,32 @@ function chartHowTo(): string {
 
   return [
     '<h3>Что положить в тело</h3>',
-    '<p>Тело запроса — один объект <code>{ "value": { … } }</code>. Внутри: <code>from</code>, <code>to</code>,',
-    '<code>rows</code> и <code>milestones</code>. Каждый POST заменяет данные целиком, поэтому присылайте',
-    'весь набор, а не одну полосу.</p>',
+    '<p>Тело запроса — один объект <code>{ "value": { … } }</code>. Внутри: <code>sections</code>',
+    '(полосы), <code>tasks</code> (плоский список задач) и <code>milestones</code>. Задача',
+    'ссылается на секцию по id или названию — отдельная вложенность не нужна. Каждый POST',
+    'заменяет данные целиком.</p>',
     `<table>${fields}</table>`,
     '<h3>Пример целиком</h3>',
     `<pre>${esc(curl)}</pre>`,
     '<h3>Как это работает</h3>',
     '<ul>',
-    '<li>Шкала — месяцы; по краям диапазона добавляется по два дня. Без <code>from</code>/<code>to</code>',
-    'диапазон считается по полосам, минимум — неделя.</li>',
-    '<li>Полосы за пределами диапазона обрезаются, вехи вне диапазона не видны. Линия «сегодня»',
-    'рисуется, только если сегодня попадает в диапазон.</li>',
-    '<li>Ограничения: строк до 50, полос в строке до 20, вех до 30. Лишнее отбрасывается молча.</li>',
-    '<li>Значение привязано к сессии посетителя (<code>sid</code>). После записи страница обновляется',
-    'по SSE — перезагружать её не нужно.</li>',
+    '<li>Секции — строки диаграммы. Задача с незнакомым названием секции создаёт её сам:</li>',
+    '<li>передали <code>"section": "Спринт 3"</code> — появится секция «Спринт 3» с id <code>s3</code>.</li>',
+    '<li>Без <code>section</code> задача попадает в строку «Без раздела».</li>',
+    '<li><code>progress</code> — проценты 0–100; <code>status</code> задаёт цвет, <code>done</code> даёт 100.</li>',
+    '<li>Вместо <code>end</code> можно прислать <code>durationDays</code> — дату конца посчитает портал.</li>',
+    '<li>Шкала — месяцы; без <code>from</code>/<code>to</code> диапазон считается по задачам и вехам, минимум — неделя.</li>',
+    '<li>Задачи и вехи за пределами диапазона обрезаются. Линия «сегодня» рисуется, только если',
+    'сегодня попадает в диапазон.</li>',
+    '<li>Ограничения: секций до 20, задач до 200, вех до 30. Лишнее отбрасывается молча.</li>',
+    '<li>Значение привязано к сессии посетителя (<code>sid</code>). После записи страница',
+    'обновляется по SSE — перезагружать её не нужно.</li>',
     '<li>Если диаграмма должна заполняться при открытии, добавьте элемент «Открытие» с событием',
     '<code>on_open</code> и в ответ на событие запишите значение в <code>sid</code> из его тела.</li>',
     '<li>Пока данных нет, показывается текст из свойства «пусто» — по умолчанию «Пока нет данных».</li>',
     '</ul>',
   ].join('\n');
 }
-
 function kindSection(kind: Kind): string {
   const entry = HELP[kind];
   const methods = methodLines(kind)
@@ -461,8 +469,8 @@ const COMMON = `# Справка портала
 
 ## Правка диаграммы по частям
 
-Примеры ниже — для страницы \`roadmap\`, элемента \`plan\` и сессии \`abc123\`. Подставьте свои
-значения. Чтение работает без токена, запись — с \`Authorization: Bearer <PORTAL_TOKEN>\`.
+Примеры — для страницы \`roadmap\`, элемента \`plan\` и сессии \`abc123\`. Чтение без токена,
+запись — с \`Authorization: Bearer <PORTAL_TOKEN>\`.
 
 ### Прочитать значение и версию
 
@@ -473,14 +481,14 @@ curl "<портал>/api/v1/forms/roadmap/values/plan/chart?sid=abc123"
 \`\`\`json
 {
   "value": {
-    "from": "2026-01-01",
-    "to": "2026-06-30",
-    "rows": [
-      { "id": "r1", "title": "Разработка", "bars": [
-        { "id": "b1", "title": "Спринт 1", "start": "2026-01-10", "end": "2026-03-01", "progress": 0.5 }
-      ]}
+    "from": "2026-01-03", "to": "2026-02-01",
+    "sections": [{ "id": "s1", "title": "Спринт 1" }],
+    "tasks": [
+      { "id": "t1", "section": "s1", "title": "API заявок",
+        "start": "2026-01-05", "end": "2026-01-16",
+        "progress": 100, "status": "done", "deps": [] }
     ],
-    "milestones": [{ "id": "m1", "date": "2026-05-01", "title": "Релиз" }]
+    "milestones": [{ "id": "m1", "date": "2026-01-30", "title": "Демо" }]
   },
   "version": "sha256:34a31c23dff07e8b"
 }
@@ -489,57 +497,56 @@ curl "<портал>/api/v1/forms/roadmap/values/plan/chart?sid=abc123"
 ### Примерить правку (ничего не пишет)
 
 \`\`\`bash
-curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123&dry=1" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" \\
-  -H "Content-Type: application/json" \\
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123&dry=1" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" \
+  -H "Content-Type: application/json" \
   -d '{
     "ifVersion": "sha256:34a31c23dff07e8b",
     "ops": [
-      { "op": "bar.update", "row": "r1", "bar": "b1", "set": { "end": "2026-03-15" } },
-      { "op": "milestone.add", "date": "2026-05-20", "title": "Демо" }
+      { "op": "task.update", "task": "t1", "set": { "end": "2026-01-20", "progress": 100 } },
+      { "op": "task.add", "section": "Спринт 2", "title": "Интерфейс",
+        "start": "2026-01-19", "durationDays": 10, "status": "active" }
     ]
   }'
 \`\`\`
 
-В ответе \`"dry": true\`, новое значение и \`"changes"\`:
-
-\`\`\`json
-{ "op": "bar.update", "row": "r1", "id": "b1", "fields": ["end"] }
-\`\`\`
+В ответе \`"dry": true\`, новое значение и \`"changes"\`; секция «Спринт 2» появится с id \`s2\`.
 
 ### Применить
 
-Тот же запрос без \`&dry=1\`. Вернётся \`"dry": false\` и новая \`version\`.
+Тот же запрос без \`&dry=1\` — вернётся \`"dry": false\` и новая \`version\`.
 
-### Короткие пути — одна операция за вызов
+### Короткие пути (одна операция за вызов)
 
 \`\`\`bash
-# добавить строку
-curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/rows?sid=abc123" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
-  -d '{ "title": "Тесты" }'
+# секция
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/sections?sid=abc123" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \
+  -d '{ "title": "Спринт 3" }'
 
-# добавить полосу в строку r2
-curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/rows/r2/bars?sid=abc123" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
-  -d '{ "title": "Регресс", "start": "2026-03-01", "end": "2026-04-01", "progress": 0.4 }'
+# задача в секцию s2; section можно названием
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/tasks?sid=abc123" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \
+  -d '{ "section": "Спринт 2", "title": "Тесты", "start": "2026-01-21",
+        "end": "2026-01-29", "status": "planned" }'
 
-# поправить полосу b1 в строке r1
-curl -X PATCH "<портал>/api/v1/forms/roadmap/values/plan/chart/rows/r1/bars/b1?sid=abc123" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
-  -d '{ "end": "2026-03-20", "color": "#2ea043" }'
+# поправить задачу t2
+curl -X PATCH "<портал>/api/v1/forms/roadmap/values/plan/chart/tasks/t2?sid=abc123" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \
+  -d '{ "progress": 60, "status": "active" }'
 
-# добавить и удалить веху
-curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/milestones?sid=abc123" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
-  -d '{ "date": "2026-05-20", "title": "Демо" }'
-
-curl -X DELETE "<портал>/api/v1/forms/roadmap/values/plan/chart/milestones/m2?sid=abc123" \\
+# удалить задачу t2
+curl -X DELETE "<портал>/api/v1/forms/roadmap/values/plan/chart/tasks/t2?sid=abc123" \
   -H "Authorization: Bearer <PORTAL_TOKEN>"
 
-# сдвинуть все полосы и вехи на неделю
-curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+# веха
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/milestones?sid=abc123" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \
+  -d '{ "date": "2026-02-10", "title": "Релиз" }'
+
+# сдвинуть все задачи и вехи на неделю
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123" \
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \
   -d '{ "ops": [{ "op": "shift", "section": "all", "days": 7 }] }'
 \`\`\`
 
@@ -556,26 +563,28 @@ curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc1
 
 | op | поля |
 |---|---|
-| \`row.add\` | \`title\` |
-| \`row.update\` | \`row\`, \`set.title\` |
-| \`row.delete\` | \`row\` |
-| \`row.move\` | \`row\`, \`index\` |
-| \`bar.add\` | \`row\`, \`title\`, \`start\`, \`end\`, \`progress?\`, \`color?\` |
-| \`bar.update\` | \`row\`, \`bar\`, \`set.{title,start,end,progress,color}\` |
-| \`bar.delete\` | \`row\`, \`bar\` |
-| \`bar.move\` | \`row\`, \`bar\`, \`index\` |
+| \`section.add\` | \`title\` |
+| \`section.update\` | \`section\`, \`set.title\` |
+| \`section.delete\` | \`section\`, \`force?\` — с задачами только с \`force: true\` |
+| \`section.move\` | \`section\`, \`index\` |
+| \`task.add\` | \`title\`, \`start\`, \`end\` или \`durationDays\`, \`section?\`, \`progress?\`, \`status?\`, \`deps?\`, \`owner?\`, \`color?\`, \`id?\` |
+| \`task.update\` | \`task\`, \`set.{title,start,end,durationDays,section,progress,status,deps,owner,color}\` |
+| \`task.delete\` | \`task\` |
+| \`task.move\` | \`task\`, \`index\` |
 | \`milestone.add\` | \`date\`, \`title\` |
-| \`milestone.update\` | \`milestone\`, \`set.{date,title}\` |
+| \`milestone.update\` | \`milestone\`, \`set.{date,title,status}\` |
 | \`milestone.delete\` | \`milestone\` |
 | \`milestone.move\` | \`milestone\`, \`index\` |
 | \`range.set\` | \`from\`, \`to\` |
-| \`shift\` | \`section\` (\`all\`, \`bars\`, \`milestones\`), \`days\` |
+| \`shift\` | \`section\` (\`all\`, \`tasks\`, \`milestones\`), \`days\` |
 | \`replace\` | \`value\` — заменить целиком |
 | \`clear\` | — |
 
-\`row\`, \`bar\`, \`milestone\` — это \`id\` (\`r1\`, \`b1\`, \`m1\`) или точное название. Если названий
-несколько — \`409\` со списком кандидатов. Ограничения: строк 50, полос в строке 20, вех 30.
+\`task\` и \`milestone\` — id (\`t1\`, \`m1\`) или точное название. \`section\` — id или название;
+незнакомое название в \`task.add\` создаёт новую секцию. Ограничения: секций 20, задач 200,
+вех 30.
 
+## Экспорт и снимки
 ## Экспорт и снимки
 ## Экспорт и снимки
 

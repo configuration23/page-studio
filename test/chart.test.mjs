@@ -13,53 +13,44 @@ const form = formSchema.parse({
 });
 
 const value = {
-  from: '2026-01-01',
-  to: '2026-06-30',
-  rows: [
-    {
-      title: 'Разработка',
-      bars: [
-        { title: 'Сбор требований', start: '2026-01-10', end: '2026-02-10', progress: 0.5 },
-        { title: 'Реализация', start: '2026-02-11', end: '2026-05-01', progress: 0.2 },
-      ],
-    },
-    { title: 'Тесты', bars: [{ title: 'Проверки', start: '2026-04-01', end: '2026-06-01' }] },
+  sections: [{ title: 'Разработка' }, { title: 'Тесты' }],
+  tasks: [
+    { section: 'Разработка', title: 'Сбор требований', start: '2026-01-10', end: '2026-02-10', progress: 100, status: 'done' },
+    { section: 'Разработка', title: 'Реализация', start: '2026-02-11', end: '2026-05-01', progress: 20, status: 'active' },
+    { section: 'Тесты', title: 'Проверки', start: '2026-04-01', end: '2026-06-01', status: 'planned' },
   ],
   milestones: [{ date: '2026-03-01', title: 'Релиз MVP' }],
 };
 
-test('данные диаграммы нормализуются', () => {
+test('секции становятся полосами, задачи — по секциям', () => {
   const data = chartData(value);
-  assert.equal(data.rows.length, 2);
-  assert.equal(data.rows[0].bars?.length, 2);
+  assert.equal(data.lanes.length, 2);
+  assert.equal(data.lanes[0].title, 'Разработка');
+  assert.equal(data.lanes[0].tasks.length, 2);
+  assert.equal(data.lanes[1].tasks.length, 1);
   assert.equal(data.milestones.length, 1);
-  assert.ok(data.from < Date.parse('2026-01-01'));
-  assert.ok(data.to > Date.parse('2026-06-30'));
 });
 
-test('битые даты и лишние строки отбрасываются', () => {
+test('задача без секции попадает в «Без раздела»', () => {
   const data = chartData({
-    rows: [
-      { title: 'ok', bars: [{ start: '2026-01-01', end: '2026-02-01' }, { start: 'мусор', end: 'тоже' }] },
-      { title: 'нет полос', bars: [] },
-    ],
-    milestones: [{ date: 'не дата', title: 'x' }],
+    tasks: [{ title: 'Одна', start: '2026-01-01', end: '2026-01-10' }],
   });
-  assert.equal(data.rows.length, 2);
-  assert.equal(data.rows[0].bars?.length, 2);
-  assert.equal(data.milestones.length, 0);
+  assert.equal(data.lanes.length, 1);
+  assert.equal(data.lanes[0].title, 'Без раздела');
 });
 
-test('диаграмма рисуется как SVG', () => {
+test('диаграмма рисуется и диапазон считается сам', () => {
   const html = renderPage(form, { plan: value }, {}, {});
   assert.ok(html.includes('<svg class="chart"'));
   assert.ok(html.includes('Разработка'));
   assert.ok(html.includes('Релиз MVP'));
-  assert.ok(html.includes('today') || html.includes('grid'));
+  const data = chartData(value);
+  assert.ok(data.from < Date.parse('2026-01-10'));
+  assert.ok(data.to > Date.parse('2026-06-01'));
 });
 
-test('пустая диаграмма показывает текст из настроек', () => {
-  const html = renderPage(form, {}, {}, {});
+test('пустая диаграмма показывает текст из «пусто»', () => {
+  const html = renderPage(form, { plan: {} }, {}, {});
   assert.ok(html.includes('Нет плана'));
 });
 

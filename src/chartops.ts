@@ -1,31 +1,42 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Диаграмма как набор сущностей: строки (потоки), полосы внутри строк, вехи.
- * Портал правит их атомарно: одна операция — один проход по очереди, с проверкой версии.
+ * Дорожная карта: секции-полосы, задачи и вехи. Плоский список задач — так проще
+ * править из n8n и LLM: одна задача = один объект, секция — ссылка.
  */
 
-export type ChartBar = {
+export const CHART_STATUSES = ['planned', 'active', 'done', 'risk', 'blocked'] as const;
+export type ChartStatus = (typeof CHART_STATUSES)[number];
+
+export type ChartSection = { id: string; title: string };
+
+export type ChartTask = {
   id: string;
+  /** id секции; пустая строка — «Без раздела» */
+  section: string;
   title: string;
   start: string;
   end: string;
+  /** 0–100 */
   progress: number;
+  status: ChartStatus;
+  /** id задач-предшественников; рисуются вторым шагом */
+  deps: string[];
   color?: string;
+  owner?: string;
 };
 
-export type ChartRow = { id: string; title: string; bars: ChartBar[] };
-export type ChartMilestone = { id: string; date: string; title: string };
+export type ChartMilestone = { id: string; date: string; title: string; status?: ChartStatus };
 
 export type ChartValue = {
   from?: string;
   to?: string;
-  rows: ChartRow[];
+  sections: ChartSection[];
+  tasks: ChartTask[];
   milestones: ChartMilestone[];
 };
 
 export type ChartOp = { op: string; [key: string]: unknown };
-
 export type ChartChange = Record<string, unknown>;
 
 export class ChartError extends Error {
@@ -39,9 +50,9 @@ export class ChartError extends Error {
   }
 }
 
-const LIMITS = { rows: 50, bars: 20, milestones: 30 };
-const TITLE_ROW = 80;
-const TITLE_BAR = 120;
+const LIMITS = { sections: 20, tasks: 200, milestones: 30 };
+const TITLE_TASK = 120;
+const TITLE_SECTION = 80;
 const DAY = 24 * 60 * 60 * 1000;
 
 function text(value: unknown, max: number, what: string): string {
@@ -52,20 +63,50 @@ function text(value: unknown, max: number, what: string): string {
   return trimmed;
 }
 
-function date(value: unknown, what: string): string {
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
-    throw new ChartError(400, `${what}: нужна дата вида 2026-01-31`);
-  }
-  return value;
+function parseDate(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : NaN;
 }
 
-function progressOf(value: unknown): number {
-  if (value === undefined || value === null) return 0;
-  const number = Number(value);
-  if (!Number.isFinite(number) || number < 0 || number > 1) {
-    throw new ChartError(400, 'progress: число от 0 до 1');
+function dateOf(value: unknown, what: string): string {
+  const stamp = parseDate(value);
+  if (!Number.isFinite(stamp)) throw new ChartError(400, `${what}: нужна дата вида 2026-01-31`);
+  return String(value).trim();
+}
+
+function shiftIso(value: string, days: number): string {
+  const stamp = Date.parse(value);
+  if (!Number.isFinite(stamp)) return value;
+  return new Date(stamp + days * DAY).toISOString().slice(0, 10);
+}
+
+function endOf(start: string, raw: Record<string, unknown>): string {
+  if (raw.end !== undefined && raw.end !== null && raw.end !== '') {
+    return dateOf(raw.end, 'end');
   }
-  return number;
+  const duration = Number(raw.durationDays);
+  if (!Number.isFinite(duration) || duration < 1 || duration > 3650) {
+    throw new ChartError(400, 'нужен end или durationDays (1…3650)');
+  }
+  const startStamp = Date.parse(start);
+  return new Date(startStamp + Math.round(duration) * DAY).toISOString().slice(0, 10);
+}
+
+function statusOf(value: unknown, fallback: ChartStatus = 'planned'): ChartStatus {
+  if (value === undefined || value === null || value === '') return fallback;
+  const status = String(value);
+  if (!(CHART_STATUSES as readonly string[]).includes(status)) {
+    throw new ChartError(400, `status: ${CHART_STATUSES.join(', ')}`);
+  }
+  return status as ChartStatus;
+}
+
+function progressOf(value: unknown, status: ChartStatus): number {
+  if (value === undefined || value === null || value === '') return status === 'done' ? 100 : 0;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > 100) {
+    throw new ChartError(400, 'progress: число от 0 до 100');
+  }
+  return Math.round(number);
 }
 
 function colorOf(value: unknown): string | undefined {
@@ -76,63 +117,126 @@ function colorOf(value: unknown): string | undefined {
   return value;
 }
 
-function nextId(prefix: string, taken: string[]): string {
-  let max = 0;
-  for (const id of taken) {
-    const match = new RegExp(`^${prefix}(\\d+)$`).exec(id);
-    if (match) max = Math.max(max, Number(match[1]));
-  }
-  return `${prefix}${max + 1}`;
+function ownerOf(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  return text(value, 80, 'owner');
 }
 
-/** Приводим значение к модели: строки, полосы и вехи получают постоянные id. */
+function depsOf(value: unknown): string[] {
+  if (value === undefined || value === null || value === '') return [];
+  if (!Array.isArray(value)) throw new ChartError(400, 'deps: массив id задач');
+  return [...new Set(value.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean))].slice(0, 20);
+}
+
+function nextId(prefix: string, taken: Set<string>): string {
+  let index = 1;
+  while (taken.has(`${prefix}${index}`)) index += 1;
+  return `${prefix}${index}`;
+}
+
+function sameTitle(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+/** Лояльная нормализация: мусор отбрасываем, недостающее считаем. */
 export function normalizeChart(value: unknown): ChartValue {
-  const source = (value ?? {}) as { from?: unknown; to?: unknown; rows?: unknown; milestones?: unknown };
-  const rowsSource = Array.isArray(source.rows) ? source.rows.slice(0, LIMITS.rows) : [];
-  const rows: ChartRow[] = rowsSource.map((raw, index) => {
-    const row = (raw ?? {}) as { id?: unknown; title?: unknown; bars?: unknown };
-    const id = typeof row.id === 'string' && row.id ? row.id : `r${index + 1}`;
-    const barsSource = Array.isArray(row.bars) ? row.bars.slice(0, LIMITS.bars) : [];
-    const bars: ChartBar[] = barsSource.map((rawBar, barIndex) => {
-      const bar = (rawBar ?? {}) as Record<string, unknown>;
-      return {
-        id: typeof bar.id === 'string' && bar.id ? bar.id : `b${barIndex + 1}`,
-        title: typeof bar.title === 'string' ? bar.title.slice(0, TITLE_BAR) : '',
-        start: typeof bar.start === 'string' ? bar.start : '',
-        end: typeof bar.end === 'string' ? bar.end : '',
-        progress: Number.isFinite(Number(bar.progress)) ? Math.min(1, Math.max(0, Number(bar.progress))) : 0,
-        ...(typeof bar.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(bar.color) ? { color: bar.color } : {}),
-      };
-    });
-    return { id, title: typeof row.title === 'string' ? row.title.slice(0, TITLE_ROW) : '', bars };
-  });
+  const source = (value ?? {}) as Record<string, unknown>;
+  const sections: ChartSection[] = [];
+  const sectionIds = new Set<string>();
 
-  const milestonesSource = Array.isArray(source.milestones) ? source.milestones.slice(0, LIMITS.milestones) : [];
-  const milestones: ChartMilestone[] = milestonesSource.map((raw, index) => {
-    const item = (raw ?? {}) as { id?: unknown; date?: unknown; title?: unknown };
-    return {
-      id: typeof item.id === 'string' && item.id ? item.id : `m${index + 1}`,
-      date: typeof item.date === 'string' ? item.date : '',
-      title: typeof item.title === 'string' ? item.title.slice(0, TITLE_ROW) : '',
-    };
-  });
-
-  // id должны быть уникальны: иначе правка «по id» попадёт не туда
-  const seen = new Set<string>();
-  for (const row of rows) {
-    if (seen.has(row.id)) row.id = nextId('r', [...seen]);
-    seen.add(row.id);
-    const barSeen = new Set<string>();
-    for (const bar of row.bars) {
-      if (barSeen.has(bar.id)) bar.id = nextId('b', [...barSeen]);
-      barSeen.add(bar.id);
-    }
+  for (const raw of Array.isArray(source.sections) ? source.sections.slice(0, LIMITS.sections) : []) {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, TITLE_SECTION) : '';
+    if (!title) continue;
+    let id = typeof item.id === 'string' && item.id ? item.id : nextId('s', sectionIds);
+    if (sectionIds.has(id)) id = nextId('s', sectionIds);
+    sectionIds.add(id);
+    sections.push({ id, title });
   }
 
+  const sectionByTitle = (title: string): string => {
+    const found = sections.find((section) => sameTitle(section.title, title));
+    return found ? found.id : '';
+  };
+
+  const tasks: ChartTask[] = [];
+  const taskIds = new Set<string>();
+  for (const raw of Array.isArray(source.tasks) ? source.tasks.slice(0, LIMITS.tasks) : []) {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, TITLE_TASK) : '';
+    const start = typeof item.start === 'string' ? item.start.trim() : '';
+    if (!title || !Number.isFinite(Date.parse(start))) continue;
+    let end = typeof item.end === 'string' ? item.end.trim() : '';
+    if (!Number.isFinite(Date.parse(end))) {
+      const duration = Number(item.durationDays);
+      if (!Number.isFinite(duration) || duration < 1) continue;
+      end = new Date(Date.parse(start) + Math.round(duration) * DAY).toISOString().slice(0, 10);
+    }
+    if (Date.parse(end) < Date.parse(start)) continue;
+    const status = statusOf(item.status);
+    let section = '';
+    if (typeof item.section === 'string' && item.section.trim()) {
+      const ref = item.section.trim();
+      section = sectionIds.has(ref) ? ref : sectionByTitle(ref);
+      if (!section) {
+        if (sections.length >= LIMITS.sections) continue;
+        const id = nextId('s', sectionIds);
+        sectionIds.add(id);
+        sections.push({ id, title: ref.slice(0, TITLE_SECTION) });
+        section = id;
+      }
+    }
+    let id = typeof item.id === 'string' && item.id ? item.id : nextId('t', taskIds);
+    if (taskIds.has(id)) id = nextId('t', taskIds);
+    taskIds.add(id);
+    tasks.push({
+      id,
+      section,
+      title,
+      start,
+      end,
+      progress: Math.min(100, Math.max(0, Math.round(Number(item.progress) || (status === 'done' ? 100 : 0)))),
+      status,
+      deps: Array.isArray(item.deps) ? depsOf(item.deps) : [],
+      ...(colorOf(item.color) ? { color: colorOf(item.color) } : {}),
+      ...(ownerOf(item.owner) ? { owner: ownerOf(item.owner) } : {}),
+    });
+  }
+
+  const milestones: ChartMilestone[] = [];
+  const milestoneIds = new Set<string>();
+  for (const raw of Array.isArray(source.milestones) ? source.milestones.slice(0, LIMITS.milestones) : []) {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    if (!Number.isFinite(parseDate(item.date))) continue;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, TITLE_TASK) : '';
+    if (!title) continue;
+    let id = typeof item.id === 'string' && item.id ? item.id : nextId('m', milestoneIds);
+    if (milestoneIds.has(id)) id = nextId('m', milestoneIds);
+    milestoneIds.add(id);
+    const status = item.status === undefined ? undefined : statusOf(item.status);
+    milestones.push({ id, date: String(item.date), title, ...(status ? { status } : {}) });
+  }
+
+  const stamps: number[] = [];
+  for (const task of tasks) stamps.push(Date.parse(task.start), Date.parse(task.end));
+  for (const milestone of milestones) {
+    const stamp = parseDate(milestone.date);
+    if (Number.isFinite(stamp)) stamps.push(stamp);
+  }
+
+  let from = parseDate(source.from);
+  let to = parseDate(source.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    if (stamps.length === 0) return { sections, tasks, milestones };
+    from = Math.min(...stamps);
+    to = Math.max(...stamps);
+  }
+  if (to - from < 7 * DAY) to = from + 7 * DAY;
   return {
-    ...(typeof source.from === 'string' && source.from ? { from: source.from } : {}),
-    ...(typeof source.to === 'string' && source.to ? { to: source.to } : {}),
-    rows,
+    from: new Date(from - 2 * DAY).toISOString().slice(0, 10),
+    to: new Date(to + 2 * DAY).toISOString().slice(0, 10),
+    sections,
+    tasks,
     milestones,
   };
 }
@@ -141,79 +245,153 @@ export function chartVersion(value: unknown): string {
   return `sha256:${createHash('sha256').update(JSON.stringify(normalizeChart(value))).digest('hex').slice(0, 16)}`;
 }
 
-type Target = string | { id?: unknown; title?: unknown; byTitle?: unknown };
+type TaskTarget = string | { id?: unknown; title?: unknown };
 
-function targetTitle(target: Target): string | undefined {
-  if (typeof target !== 'object' || target === null) return undefined;
-  const value = target.title ?? target.byTitle;
-  return typeof value === 'string' ? value : undefined;
-}
-
-function targetId(target: Target): string | undefined {
-  if (typeof target === 'string') return target;
+function targetId(target: TaskTarget): string | undefined {
+  if (typeof target === 'string') return target.trim() || undefined;
   return typeof target.id === 'string' ? target.id : undefined;
 }
 
-function titleIndex<T extends { title: string }>(items: T[], title: string, what: string): number {
-  const matches = items
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) => item.title.trim().toLowerCase() === title.trim().toLowerCase());
-  if (matches.length === 0) throw new ChartError(404, `${what} «${title}» нет`);
+function targetTitle(target: TaskTarget): string | undefined {
+  if (typeof target === 'object' && target) {
+    return typeof target.title === 'string' ? target.title : undefined;
+  }
+  return undefined;
+}
+
+function taskIndex(tasks: ChartTask[], target: TaskTarget): number {
+  const id = targetId(target);
+  if (id) {
+    const index = tasks.findIndex((task) => task.id === id);
+    if (index >= 0) return index;
+    return taskTitleIndex(tasks, id);
+  }
+  const title = targetTitle(target);
+  if (!title) throw new ChartError(400, 'task: укажите id или title');
+  return taskTitleIndex(tasks, title);
+}
+
+function taskTitleIndex(tasks: ChartTask[], title: string): number {
+  const matches = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => sameTitle(task.title, title));
+  if (matches.length === 0) throw new ChartError(404, `задачи «${title}» нет`);
   if (matches.length > 1) {
-    throw new ChartError(409, `${what} «${title}»: несколько совпадений`, {
-      candidates: matches.map(({ item }) => ({ id: (item as { id?: string }).id, title: item.title })),
+    throw new ChartError(409, `задачи «${title}»: несколько совпадений`, {
+      candidates: matches.map(({ task }) => ({ id: task.id, title: task.title })),
     });
   }
   return matches[0]!.index;
 }
 
-function findIndex<T extends { id: string; title: string }>(
-  items: T[],
-  target: Target,
-  what: string,
-): number {
+function sectionIndex(chart: ChartValue, target: TaskTarget): number {
   const id = targetId(target);
   if (id) {
-    const index = items.findIndex((item) => item.id === id);
+    const index = chart.sections.findIndex((section) => section.id === id);
     if (index >= 0) return index;
-    // Строкой можно передать и id, и название: сначала ищем id, потом точное название.
-    return titleIndex(items, id, what);
+    return sectionTitleIndex(chart, id);
   }
-
   const title = targetTitle(target);
-  if (!title) throw new ChartError(400, `${what}: укажите id или title`);
-  return titleIndex(items, title, what);
+  if (!title) throw new ChartError(400, 'section: укажите id или title');
+  return sectionTitleIndex(chart, title);
 }
 
-function rowOf(rows: ChartRow[], target: Target): ChartRow {
-  return rows[findIndex(rows, target, 'строки')]!;
+function sectionTitleIndex(chart: ChartValue, title: string): number {
+  const matches = chart.sections
+    .map((section, index) => ({ section, index }))
+    .filter(({ section }) => sameTitle(section.title, title));
+  if (matches.length === 0) throw new ChartError(404, `секции «${title}» нет`);
+  if (matches.length > 1) {
+    throw new ChartError(409, `секции «${title}»: несколько совпадений`, {
+      candidates: matches.map(({ section }) => ({ id: section.id, title: section.title })),
+    });
+  }
+  return matches[0]!.index;
 }
 
-function barOf(row: ChartRow, target: Target): ChartBar {
-  return row.bars[findIndex(row.bars, target, 'полосы')]!;
+/** Найти секцию по id/названию или создать новую (как приходит из LLM). */
+function sectionRef(chart: ChartValue, value: unknown, create: boolean): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string') throw new ChartError(400, 'section: строка (id или название)');
+  const ref = value.trim();
+  if (!ref) return '';
+  const byId = chart.sections.findIndex((section) => section.id === ref);
+  if (byId >= 0) return chart.sections[byId]!.id;
+  const byTitle = chart.sections.findIndex((section) => sameTitle(section.title, ref));
+  if (byTitle >= 0) return chart.sections[byTitle]!.id;
+  if (!create) throw new ChartError(404, `секции «${ref}» нет`);
+  if (chart.sections.length >= LIMITS.sections) {
+    throw new ChartError(400, `секций уже ${LIMITS.sections}`);
+  }
+  const ids = new Set(chart.sections.map((section) => section.id));
+  const section = { id: nextId('s', ids), title: ref.slice(0, TITLE_SECTION) };
+  chart.sections.push(section);
+  return section.id;
 }
 
-function setFields(bar: ChartBar, set: Record<string, unknown>): ChartBar {
-  const next: ChartBar = { ...bar };
-  if (set.title !== undefined) next.title = text(set.title, TITLE_BAR, 'title полосы');
-  if (set.start !== undefined) next.start = date(set.start, 'start');
-  if (set.end !== undefined) next.end = date(set.end, 'end');
-  if (set.progress !== undefined) next.progress = progressOf(set.progress);
+function milestoneIndex(milestones: ChartMilestone[], target: TaskTarget): number {
+  const id = targetId(target);
+  if (id) {
+    const index = milestones.findIndex((item) => item.id === id);
+    if (index >= 0) return index;
+  }
+  const title = targetTitle(target) ?? (typeof target === 'string' ? target : undefined);
+  if (!title) throw new ChartError(400, 'milestone: укажите id или title');
+  const matches = milestones
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => sameTitle(item.title, title));
+  if (matches.length === 0) throw new ChartError(404, `вехи «${title}» нет`);
+  if (matches.length > 1) {
+    throw new ChartError(409, `вехи «${title}»: несколько совпадений`, {
+      candidates: matches.map(({ item }) => ({ id: item.id, title: item.title })),
+    });
+  }
+  return matches[0]!.index;
+}
+
+function clampIndex(value: unknown, length: number): number {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new ChartError(400, 'index: число');
+  return Math.max(0, Math.min(length - 1, Math.round(number)));
+}
+
+function withTask(base: Partial<ChartTask>, set: Record<string, unknown>, chart: ChartValue): ChartTask {
+  const task: ChartTask = {
+    id: base.id ?? '',
+    section: base.section ?? '',
+    title: base.title ?? '',
+    start: base.start ?? '',
+    end: base.end ?? '',
+    progress: base.progress ?? 0,
+    status: base.status ?? 'planned',
+    deps: base.deps ?? [],
+    ...(base.color ? { color: base.color } : {}),
+    ...(base.owner ? { owner: base.owner } : {}),
+  };
+
+  if (set.title !== undefined) task.title = text(set.title, TITLE_TASK, 'title задачи');
+  if (set.start !== undefined) task.start = dateOf(set.start, 'start');
+  if (set.section !== undefined) task.section = sectionRef(chart, set.section, true);
+  if (set.status !== undefined) task.status = statusOf(set.status, task.status);
+  if (set.progress !== undefined) task.progress = progressOf(set.progress, task.status);
+  if (set.deps !== undefined) task.deps = depsOf(set.deps);
+  if (set.owner !== undefined) task.owner = ownerOf(set.owner);
   if (set.color !== undefined) {
     const color = colorOf(set.color);
-    if (color) next.color = color;
-    else delete next.color;
+    if (color) task.color = color;
+    else delete task.color;
   }
-  if (next.start && next.end && Date.parse(next.end) < Date.parse(next.start)) {
-    throw new ChartError(400, `полоса «${next.title || next.id}»: end раньше start`);
-  }
-  return next;
-}
 
-function shiftDate(value: string, days: number): string {
-  const stamp = Date.parse(value);
-  if (!Number.isFinite(stamp)) return value;
-  return new Date(stamp + days * DAY).toISOString().slice(0, 10);
+  if (set.end !== undefined || set.durationDays !== undefined) {
+    task.end = endOf(task.start, { end: set.end, durationDays: set.durationDays });
+  }
+  if (!task.start) throw new ChartError(400, 'start: обязателен');
+  if (!task.end) throw new ChartError(400, 'end или durationDays: обязательны');
+  if (Date.parse(task.end) < Date.parse(task.start)) {
+    throw new ChartError(400, `задача «${task.title || task.id}»: end раньше start`);
+  }
+  if (task.status === 'done' && task.progress === 0 && set.progress === undefined) task.progress = 100;
+  return task;
 }
 
 /** Применить операции к диаграмме. Возвращает новое значение и список изменений. */
@@ -221,7 +399,7 @@ export function applyChartOps(value: unknown, ops: unknown): { value: ChartValue
   if (!Array.isArray(ops) || ops.length === 0) throw new ChartError(400, 'ops: нужен непустой массив');
   if (ops.length > 50) throw new ChartError(400, 'ops: не больше 50 операций за раз');
 
-  let chart = normalizeChart(value);
+  const chart = normalizeChart(value);
   const changes: ChartChange[] = [];
 
   for (const raw of ops) {
@@ -230,115 +408,138 @@ export function applyChartOps(value: unknown, ops: unknown): { value: ChartValue
     const set = (op.set ?? {}) as Record<string, unknown>;
 
     switch (name) {
-      case 'row.add': {
-        if (chart.rows.length >= LIMITS.rows) throw new ChartError(400, `строк уже ${LIMITS.rows}`);
-        const title = text(op.title, TITLE_ROW, 'title строки');
-        const id = nextId('r', chart.rows.map((row) => row.id));
-        chart.rows.push({ id, title, bars: [] });
-        changes.push({ op: name, id, title });
+      case 'section.add': {
+        if (chart.sections.length >= LIMITS.sections) throw new ChartError(400, `секций уже ${LIMITS.sections}`);
+        const title = text(op.title, TITLE_SECTION, 'title секции');
+        const ids = new Set(chart.sections.map((section) => section.id));
+        const section = { id: nextId('s', ids), title };
+        chart.sections.push(section);
+        changes.push({ op: name, id: section.id, title: section.title });
         break;
       }
-      case 'row.update': {
-        const row = rowOf(chart.rows, op.row as Target);
-        if (set.title !== undefined) row.title = text(set.title, TITLE_ROW, 'title строки');
-        changes.push({ op: name, id: row.id, title: row.title });
-        break;
-      }
-      case 'row.delete': {
-        const row = rowOf(chart.rows, op.row as Target);
-        chart.rows = chart.rows.filter((item) => item.id !== row.id);
-        changes.push({ op: name, id: row.id, title: row.title });
-        break;
-      }
-      case 'row.move': {
-        const row = rowOf(chart.rows, op.row as Target);
-        const index = Math.max(0, Math.min(chart.rows.length - 1, Number(op.index)));
-        chart.rows = chart.rows.filter((item) => item.id !== row.id);
-        chart.rows.splice(index, 0, row);
-        changes.push({ op: name, id: row.id, index });
-        break;
-      }
-      case 'bar.add': {
-        const row = rowOf(chart.rows, op.row as Target);
-        if (row.bars.length >= LIMITS.bars) throw new ChartError(400, `в строке уже ${LIMITS.bars} полос`);
-        const bar: ChartBar = {
-          id: nextId('b', row.bars.map((item) => item.id)),
-          title: text(op.title, TITLE_BAR, 'title полосы'),
-          start: date(op.start, 'start'),
-          end: date(op.end, 'end'),
-          progress: progressOf(op.progress),
-          ...(colorOf(op.color) ? { color: colorOf(op.color) } : {}),
-        };
-        if (Date.parse(bar.end) < Date.parse(bar.start)) {
-          throw new ChartError(400, `полоса «${bar.title}»: end раньше start`);
+      case 'section.update': {
+        const index = sectionIndex(chart, op.section as TaskTarget);
+        if (set.title !== undefined) {
+          chart.sections[index]!.title = text(set.title, TITLE_SECTION, 'title секции');
         }
-        row.bars.push(bar);
-        changes.push({ op: name, row: row.id, id: bar.id, title: bar.title });
+        changes.push({ op: name, id: chart.sections[index]!.id, title: chart.sections[index]!.title });
         break;
       }
-      case 'bar.update': {
-        const row = rowOf(chart.rows, op.row as Target);
-        const bar = barOf(row, op.bar as Target);
-        const next = setFields(bar, set);
-        Object.assign(bar, next);
-        changes.push({ op: name, row: row.id, id: bar.id, fields: Object.keys(set) });
+      case 'section.delete': {
+        const index = sectionIndex(chart, op.section as TaskTarget);
+        const section = chart.sections[index]!;
+        const own = chart.tasks.filter((task) => task.section === section.id);
+        if (own.length > 0 && op.force !== true) {
+          throw new ChartError(409, `в секции «${section.title}» ${own.length} задач: удалите их или force: true`, {
+            tasks: own.map((task) => ({ id: task.id, title: task.title })),
+          });
+        }
+        for (const task of own) task.section = '';
+        chart.sections.splice(index, 1);
+        changes.push({ op: name, id: section.id, title: section.title, moved: own.length });
         break;
       }
-      case 'bar.delete': {
-        const row = rowOf(chart.rows, op.row as Target);
-        const bar = barOf(row, op.bar as Target);
-        row.bars = row.bars.filter((item) => item.id !== bar.id);
-        changes.push({ op: name, row: row.id, id: bar.id, title: bar.title });
+      case 'section.move': {
+        const index = sectionIndex(chart, op.section as TaskTarget);
+        const section = chart.sections[index]!;
+        const target = clampIndex(op.index, chart.sections.length);
+        chart.sections.splice(index, 1);
+        chart.sections.splice(target, 0, section);
+        changes.push({ op: name, id: section.id, index: target });
         break;
       }
-      case 'bar.move': {
-        const row = rowOf(chart.rows, op.row as Target);
-        const bar = barOf(row, op.bar as Target);
-        const index = Math.max(0, Math.min(row.bars.length - 1, Number(op.index)));
-        row.bars = row.bars.filter((item) => item.id !== bar.id);
-        row.bars.splice(index, 0, bar);
-        changes.push({ op: name, row: row.id, id: bar.id, index });
+      case 'task.add': {
+        if (chart.tasks.length >= LIMITS.tasks) throw new ChartError(400, `задач уже ${LIMITS.tasks}`);
+        const title = text(op.title, TITLE_TASK, 'title задачи');
+        const start = dateOf(op.start, 'start');
+        const end = endOf(start, op);
+        const status = statusOf(op.status);
+        const ids = new Set(chart.tasks.map((task) => task.id));
+        const id = typeof op.id === 'string' && op.id ? text(op.id, 40, 'id задачи') : nextId('t', ids);
+        if (ids.has(id)) throw new ChartError(409, `задача «${id}» уже есть`);
+        const task: ChartTask = {
+          id,
+          section: sectionRef(chart, op.section, true),
+          title,
+          start,
+          end,
+          progress: progressOf(op.progress, status),
+          status,
+          deps: depsOf(op.deps),
+          ...(colorOf(op.color) ? { color: colorOf(op.color) } : {}),
+          ...(ownerOf(op.owner) ? { owner: ownerOf(op.owner) } : {}),
+        };
+        if (Date.parse(task.end) < Date.parse(task.start)) {
+          throw new ChartError(400, `задача «${task.title}»: end раньше start`);
+        }
+        chart.tasks.push(task);
+        changes.push({ op: name, id: task.id, section: task.section, title: task.title });
+        break;
+      }
+      case 'task.update': {
+        const index = taskIndex(chart.tasks, op.task as TaskTarget);
+        const next = withTask(chart.tasks[index]!, set, chart);
+        chart.tasks[index] = next;
+        changes.push({ op: name, id: next.id, fields: Object.keys(set) });
+        break;
+      }
+      case 'task.delete': {
+        const index = taskIndex(chart.tasks, op.task as TaskTarget);
+        const [task] = chart.tasks.splice(index, 1);
+        changes.push({ op: name, id: task!.id, title: task!.title });
+        break;
+      }
+      case 'task.move': {
+        const index = taskIndex(chart.tasks, op.task as TaskTarget);
+        const task = chart.tasks[index]!;
+        const target = clampIndex(op.index, chart.tasks.length);
+        chart.tasks.splice(index, 1);
+        chart.tasks.splice(target, 0, task);
+        changes.push({ op: name, id: task.id, index: target });
         break;
       }
       case 'milestone.add': {
         if (chart.milestones.length >= LIMITS.milestones) {
           throw new ChartError(400, `вех уже ${LIMITS.milestones}`);
         }
+        const ids = new Set(chart.milestones.map((item) => item.id));
         const item: ChartMilestone = {
-          id: nextId('m', chart.milestones.map((milestone) => milestone.id)),
-          date: date(op.date, 'date вехи'),
-          title: text(op.title, TITLE_ROW, 'title вехи'),
+          id: nextId('m', ids),
+          date: dateOf(op.date, 'date вехи'),
+          title: text(op.title, TITLE_TASK, 'title вехи'),
+          ...(op.status === undefined ? {} : { status: statusOf(op.status) }),
         };
         chart.milestones.push(item);
         changes.push({ op: name, id: item.id, date: item.date, title: item.title });
         break;
       }
       case 'milestone.update': {
-        const index = findIndex(chart.milestones, op.milestone as Target, 'вехи');
+        const index = milestoneIndex(chart.milestones, op.milestone as TaskTarget);
         const item = chart.milestones[index]!;
-        if (set.date !== undefined) item.date = date(set.date, 'date вехи');
-        if (set.title !== undefined) item.title = text(set.title, TITLE_ROW, 'title вехи');
+        if (set.date !== undefined) item.date = dateOf(set.date, 'date вехи');
+        if (set.title !== undefined) item.title = text(set.title, TITLE_TASK, 'title вехи');
+        if (set.status !== undefined) item.status = statusOf(set.status);
         changes.push({ op: name, id: item.id, date: item.date, title: item.title });
         break;
       }
       case 'milestone.delete': {
-        const index = findIndex(chart.milestones, op.milestone as Target, 'вехи');
+        const index = milestoneIndex(chart.milestones, op.milestone as TaskTarget);
         const [item] = chart.milestones.splice(index, 1);
         changes.push({ op: name, id: item!.id, title: item!.title });
         break;
       }
       case 'milestone.move': {
-        const index = findIndex(chart.milestones, op.milestone as Target, 'вехи');
+        const index = milestoneIndex(chart.milestones, op.milestone as TaskTarget);
         const item = chart.milestones[index]!;
-        const target = Math.max(0, Math.min(chart.milestones.length - 1, Number(op.index)));
+        const target = clampIndex(op.index, chart.milestones.length);
         chart.milestones.splice(index, 1);
         chart.milestones.splice(target, 0, item);
         changes.push({ op: name, id: item.id, index: target });
         break;
       }
       case 'range.set': {
-        if (op.from !== undefined) chart.from = date(op.from, 'from');
-        if (op.to !== undefined) chart.to = date(op.to, 'to');
+        if (op.from !== undefined) chart.from = dateOf(op.from, 'from');
+        if (op.to !== undefined) chart.to = dateOf(op.to, 'to');
         if (chart.from && chart.to && Date.parse(chart.to) <= Date.parse(chart.from)) {
           throw new ChartError(400, 'to должно быть позже from');
         }
@@ -349,32 +550,39 @@ export function applyChartOps(value: unknown, ops: unknown): { value: ChartValue
         const days = Number(op.days);
         if (!Number.isFinite(days) || Math.abs(days) > 3650) throw new ChartError(400, 'days: от -3650 до 3650');
         const section = String(op.section ?? 'all');
-        if (section !== 'all' && section !== 'bars' && section !== 'milestones') {
-          throw new ChartError(400, 'section: all, bars или milestones');
+        if (section !== 'all' && section !== 'tasks' && section !== 'milestones') {
+          throw new ChartError(400, 'section: all, tasks или milestones');
         }
         if (section !== 'milestones') {
-          for (const row of chart.rows) {
-            for (const bar of row.bars) {
-              bar.start = shiftDate(bar.start, days);
-              bar.end = shiftDate(bar.end, days);
-            }
+          for (const task of chart.tasks) {
+            task.start = shiftIso(task.start, days);
+            task.end = shiftIso(task.end, days);
           }
-          if (chart.from) chart.from = shiftDate(chart.from, days);
-          if (chart.to) chart.to = shiftDate(chart.to, days);
+          if (chart.from) chart.from = shiftIso(chart.from, days);
+          if (chart.to) chart.to = shiftIso(chart.to, days);
         }
-        if (section !== 'bars') {
-          for (const item of chart.milestones) item.date = shiftDate(item.date, days);
+        if (section !== 'tasks') {
+          for (const item of chart.milestones) item.date = shiftIso(item.date, days);
         }
         changes.push({ op: name, section, days });
         break;
       }
       case 'replace': {
-        chart = normalizeChart(op.value);
-        changes.push({ op: name, rows: chart.rows.length, milestones: chart.milestones.length });
+        const next = normalizeChart(op.value);
+        chart.sections = next.sections;
+        chart.tasks = next.tasks;
+        chart.milestones = next.milestones;
+        chart.from = next.from;
+        chart.to = next.to;
+        changes.push({ op: name, sections: chart.sections.length, tasks: chart.tasks.length });
         break;
       }
       case 'clear': {
-        chart = { rows: [], milestones: [] };
+        chart.sections = [];
+        chart.tasks = [];
+        chart.milestones = [];
+        delete chart.from;
+        delete chart.to;
         changes.push({ op: name });
         break;
       }

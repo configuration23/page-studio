@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EVENTS_OF, type Element, type Form } from './model.js';
 import type { Values } from './state.js';
+import { normalizeChart, type ChartMilestone, type ChartTask } from './chartops.js';
 
 function asset(name: string): string {
   try {
@@ -177,94 +178,56 @@ function tableHtml(value: unknown): string {
     .join('');
   const foot = total !== undefined ? `<div class="tbl-foot">всего: ${total}</div>` : '';
   return `<div class="tbl-filter"><input type="text" placeholder="фильтр по строкам" aria-label="фильтр"></div><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${foot}`;
+
 }
 
-export type ChartBar = {
-  id?: string;
-  title?: string;
-  start?: string;
-  end?: string;
-  progress?: number;
-  color?: string;
-};
-export type ChartRow = { id?: string; title?: string; bars?: ChartBar[] };
-export type ChartMilestone = { id?: string; date?: string; title?: string };
+export type ChartLane = { id: string; title: string; tasks: ChartTask[] };
 
-const CHART_COLORS = ['#4f8cff', '#2ea043', '#d29922', '#a371f7', '#f85149', '#39c5cf'];
+const CHART_STATUS_COLORS: Record<ChartTask['status'], string> = {
+  planned: '#8b949e',
+  active: '#4f8cff',
+  done: '#2ea043',
+  risk: '#d29922',
+  blocked: '#f85149',
+};
+
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Дорожная карта: приводим данные к безопасному виду и считаем границы. */
+/** Дорожная карта: данные уже нормализованы chartops; здесь только раскладка. */
 export function chartData(value: unknown): {
   from: number;
   to: number;
-  rows: ChartRow[];
+  lanes: ChartLane[];
   milestones: ChartMilestone[];
 } {
-  const data = (value ?? {}) as {
-    from?: string;
-    to?: string;
-    rows?: ChartRow[];
-    milestones?: ChartMilestone[];
+  const chart = normalizeChart(value);
+  const lanes: ChartLane[] = chart.sections.map((section) => ({
+    id: section.id,
+    title: section.title,
+    tasks: chart.tasks.filter((task) => task.section === section.id),
+  }));
+  const orphans = chart.tasks.filter((task) => !task.section);
+  if (orphans.length > 0) lanes.push({ id: '', title: 'Без раздела', tasks: orphans });
+  const from = Date.parse(chart.from ?? '');
+  const to = Date.parse(chart.to ?? '');
+  return {
+    from: Number.isFinite(from) ? from : 0,
+    to: Number.isFinite(to) ? to : 0,
+    lanes,
+    milestones: chart.milestones,
   };
-  const rows = (Array.isArray(data.rows) ? data.rows : [])
-    .filter((row) => row && typeof row === 'object')
-    .slice(0, 50)
-    .map((row) => ({
-      id: typeof row.id === 'string' ? row.id : undefined,
-      title: typeof row.title === 'string' ? row.title.slice(0, 80) : '',
-      bars: (Array.isArray(row.bars) ? row.bars : [])
-        .filter((bar) => bar && typeof bar === 'object')
-        .slice(0, 20)
-        .map((bar) => ({
-          id: typeof bar.id === 'string' ? bar.id : undefined,
-          title: typeof bar.title === 'string' ? bar.title.slice(0, 120) : '',
-          start: typeof bar.start === 'string' ? bar.start : '',
-          end: typeof bar.end === 'string' ? bar.end : '',
-          progress: Number.isFinite(Number(bar.progress)) ? Math.min(1, Math.max(0, Number(bar.progress))) : 0,
-          color: typeof bar.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(bar.color) ? bar.color : '',
-        })),
-    }));
-
-  const stamps: number[] = [];
-  for (const row of rows) {
-    for (const bar of row.bars) {
-      const start = Date.parse(bar.start);
-      const end = Date.parse(bar.end);
-      if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
-        stamps.push(start, end);
-      }
-    }
-  }
-  const milestones = (Array.isArray(data.milestones) ? data.milestones : [])
-    .filter((item) => item && typeof item === 'object' && Number.isFinite(Date.parse(String(item.date))))
-    .slice(0, 30)
-    .map((item) => ({
-      id: typeof item.id === 'string' ? item.id : undefined,
-      date: String(item.date),
-      title: typeof item.title === 'string' ? item.title.slice(0, 80) : '',
-    }));
-
-  let from = Date.parse(String(data.from));
-  let to = Date.parse(String(data.to));
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
-    if (stamps.length === 0) return { from: 0, to: 0, rows: [], milestones };
-    from = Math.min(...stamps);
-    to = Math.max(...stamps);
-  }
-  if (to - from < 7 * DAY) to = from + 7 * DAY;
-  return { from: from - 2 * DAY, to: to + 2 * DAY, rows, milestones };
 }
 
 function chartSvg(value: unknown, width: number, height: number): string {
   const data = chartData(value);
-  if (data.rows.length === 0) return '';
+  if (data.lanes.length === 0 && data.milestones.length === 0) return '';
+  const lanes = data.lanes.length > 0 ? data.lanes : [{ id: '', title: '', tasks: [] as ChartTask[] }];
   const padLeft = Math.min(190, Math.round(width * 0.3));
   const padRight = 16;
-  const padTop = 30;
+  const padTop = 34;
   const padBottom = 20;
   const plotW = Math.max(60, width - padLeft - padRight);
-  const rowH = Math.max(16, Math.min(38, (height - padTop - padBottom) / data.rows.length));
   const x = (stamp: number): number => padLeft + ((stamp - data.from) / (data.to - data.from)) * plotW;
 
   const parts: string[] = [];
@@ -276,12 +239,18 @@ function chartSvg(value: unknown, width: number, height: number): string {
   for (let i = 0; i < 60; i += 1) {
     const stamp = cursor.getTime();
     if (stamp > data.to) break;
-    if (stamp >= data.from) {
-      const lineX = Math.round(x(stamp));
-      parts.push(`<line x1="${lineX}" y1="${padTop}" x2="${lineX}" y2="${height - padBottom}" class="grid"/>`);
-      parts.push(
-        `<text x="${lineX + 3}" y="${padTop - 8}" class="axis">${MONTHS[cursor.getMonth()]}${cursor.getMonth() === 0 ? ` ${cursor.getFullYear()}` : ''}</text>`,
-      );
+    const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1).getTime();
+    if (monthEnd > data.from) {
+      if (stamp >= data.from) {
+        const lineX = Math.round(x(stamp));
+        parts.push(`<line x1="${lineX}" y1="${padTop}" x2="${lineX}" y2="${height - padBottom}" class="grid"/>`);
+      }
+      const month = MONTHS[cursor.getMonth()] ?? '';
+      const label = cursor.getMonth() === 0 ? `${month} ${cursor.getFullYear()}` : month;
+      const labelX = Math.max(padLeft + 3, Math.round(x(stamp)) + 3);
+      if (labelX < width - padRight) {
+        parts.push(`<text x="${labelX}" y="${padTop - 10}" class="axis">${label}</text>`);
+      }
     }
     cursor.setMonth(cursor.getMonth() + 1);
   }
@@ -295,44 +264,54 @@ function chartSvg(value: unknown, width: number, height: number): string {
 
   // вехи
   for (const milestone of data.milestones) {
-    const stamp = Date.parse(milestone.date ?? '');
+    const stamp = Date.parse(milestone.date);
     if (!Number.isFinite(stamp) || stamp < data.from || stamp > data.to) continue;
     const markX = x(stamp);
     parts.push(
-      `<g class="milestone"><path d="M${markX} ${padTop - 14} l5 5 -5 5 -5 -5 z"><title>${escapeHtml(milestone.title || milestone.date)}</title></path></g>`,
+      `<g class="milestone"><path d="M${markX} ${padTop - 16} l5 5 -5 5 -5 -5 z"><title>${escapeHtml(
+        `${milestone.title} · ${milestone.date}`,
+      )}</title></path></g>`,
     );
   }
 
-  // строки и полосы
-  data.rows.forEach((row, rowIndex) => {
+  // строки: заголовок секции + по строке на задачу — иначе задачи в секции перекрываются
+  type Row = { label: string; bold: boolean; task?: ChartTask };
+  const rows: Row[] = [];
+  for (const lane of lanes) {
+    rows.push({ label: lane.title, bold: true });
+    for (const task of lane.tasks) rows.push({ label: task.title, bold: false, task });
+  }
+  const rowH = Math.max(14, Math.min(40, (height - padTop - padBottom) / Math.max(1, rows.length)));
+
+  rows.forEach((row, rowIndex) => {
     const top = padTop + rowIndex * rowH;
     const mid = top + rowH / 2;
+    const cls = row.bold ? 'row-title' : 'task-title';
+    const labelX = row.bold ? 8 : 18;
+    parts.push(`<text x="${labelX}" y="${mid + 4}" class="${cls}">${escapeHtml(row.label.slice(0, 26))}</text>`);
+    const task = row.task;
+    if (!task) return;
+    const start = Date.parse(task.start);
+    const end = Date.parse(task.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
+    const x1 = x(start);
+    const x2 = Math.max(x1 + 3, x(end));
+    const color = task.color || CHART_STATUS_COLORS[task.status] || CHART_STATUS_COLORS.planned;
+    const barHeight = Math.max(6, Math.min(16, rowH - 6));
+    const y = mid - barHeight / 2;
     parts.push(
-      `<text x="8" y="${mid + 4}" class="row-title">${escapeHtml((row.title ?? '').slice(0, 26))}</text>`,
+      `<g class="bar"><rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}" opacity="0.35"><title>${escapeHtml(
+        `${task.title} · ${task.start} — ${task.end} · ${task.progress}%`,
+      )}</title></rect>`,
     );
-    row.bars?.forEach((bar, barIndex) => {
-      const start = Date.parse(bar.start ?? '');
-      const end = Date.parse(bar.end ?? '');
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
-      const x1 = x(start);
-      const x2 = Math.max(x1 + 3, x(end));
-      const color = bar.color || CHART_COLORS[(rowIndex + barIndex) % CHART_COLORS.length];
-      const barHeight = Math.max(8, Math.min(16, rowH - 8));
-      const y = mid - barHeight / 2;
+    if (task.progress > 0) {
       parts.push(
-        `<g class="bar"><rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}" opacity="0.35"><title>${escapeHtml(
-          `${bar.title || ''} ${bar.start} — ${bar.end}`,
+        `<rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${(((x2 - x1) * task.progress) / 100).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}"><title>${escapeHtml(
+          `${task.progress}%`,
         )}</title></rect>`,
       );
-      if (bar.progress && bar.progress > 0) {
-        parts.push(
-          `<rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${((x2 - x1) * bar.progress).toFixed(1)}" height="${barHeight}" rx="4" fill="${color}"><title>${escapeHtml(
-            `${Math.round(bar.progress * 100)}%`,
-          )}</title></rect>`,
-        );
-      }
-      parts.push(`</g>`);
-    });
+    }
+    parts.push(`</g>`);
   });
 
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="Дорожная карта">${parts.join('')}</svg>`;

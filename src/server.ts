@@ -379,17 +379,13 @@ function normalizeValue(el: Element, raw: unknown): unknown {
     }
     case 'chart': {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new HttpError(400, `«${el.id}»: ожидал {"rows":[...],"milestones":[...]}`);
+        throw new HttpError(400, `«${el.id}»: ожидал {"sections":[…],"tasks":[…],"milestones":[…]}`);
       }
-      const data = chartData(raw);
-      if (data.rows.length === 0) throw new HttpError(400, `«${el.id}»: нужна хотя бы одна строка`);
-      const source = raw as { from?: unknown; to?: unknown };
-      return {
-        from: typeof source.from === 'string' ? source.from : undefined,
-        to: typeof source.to === 'string' ? source.to : undefined,
-        rows: data.rows,
-        milestones: data.milestones,
-      };
+      const value = normalizeChart(raw);
+      if (value.tasks.length === 0 && value.milestones.length === 0 && value.sections.length === 0) {
+        throw new HttpError(400, `«${el.id}»: нужна хотя бы одна задача или веха`);
+      }
+      return value;
     }
     case 'list': {
       if (!Array.isArray(raw)) throw new HttpError(400, `«${el.id}»: ожидал массив строк`);
@@ -1020,73 +1016,83 @@ app.post('/api/v1/forms/:slug/values/:id/chart/ops', async (req) => {
   return runChart(req, body.ops, { dry, ifVersion: body.ifVersion });
 });
 
-app.get('/api/v1/forms/:slug/values/:id/chart/rows', async (req) => {
+app.get('/api/v1/forms/:slug/values/:id/chart/sections', async (req) => {
   const { form, id, sid } = chartTarget(req);
   const chart = normalizeChart(state.get(form, sid, id));
-  return { rows: chart.rows, version: chartVersion(chart) };
+  return { sections: chart.sections, version: chartVersion(chart) };
 });
 
-app.get('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
+app.get('/api/v1/forms/:slug/values/:id/chart/sections/:section', async (req) => {
   const { form, id, sid } = chartTarget(req);
-  const row = (req.params as { row: string }).row;
+  const ref = (req.params as { section: string }).section;
   const byTitle = String((req.query as Record<string, unknown>).byTitle ?? '') === '1';
   const chart = normalizeChart(state.get(form, sid, id));
-  const found = byTitle
-    ? chart.rows.filter((item) => item.title.trim().toLowerCase() === row.trim().toLowerCase())
-    : chart.rows.filter((item) => item.id === row);
-  if (found.length === 0) throw new HttpError(404, `строки «${row}» нет`);
+  const found = chart.sections.filter((item) =>
+    byTitle ? item.title.trim().toLowerCase() === ref.trim().toLowerCase() : item.id === ref,
+  );
+  if (found.length === 0) throw new HttpError(404, `секции «${ref}» нет`);
   if (found.length > 1) {
-    throw new HttpError(409, `строки «${row}»: несколько совпадений`, undefined, {
+    throw new HttpError(409, `секции «${ref}»: несколько совпадений`, undefined, {
       candidates: found.map((item) => ({ id: item.id, title: item.title })),
     });
   }
-  return { row: found[0], version: chartVersion(chart) };
+  const section = found[0]!;
+  return {
+    section,
+    tasks: chart.tasks.filter((task) => task.section === section.id),
+    version: chartVersion(chart),
+  };
 });
 
-app.post('/api/v1/forms/:slug/values/:id/chart/rows', async (req) => {
+app.post('/api/v1/forms/:slug/values/:id/chart/sections', async (req) => {
   requireWrite(req);
   const body = (req.body ?? {}) as { title?: unknown };
-  return runChart(req, [{ op: 'row.add', title: body.title }]);
+  return runChart(req, [{ op: 'section.add', title: body.title }]);
 });
 
-app.patch('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
-  requireWrite(req);
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  return runChart(req, [{ op: 'row.update', row: (req.params as { row: string }).row, set: body }]);
-});
-
-app.delete('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
-  requireWrite(req);
-  return runChart(req, [{ op: 'row.delete', row: (req.params as { row: string }).row }]);
-});
-
-app.post('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars', async (req) => {
+app.patch('/api/v1/forms/:slug/values/:id/chart/sections/:section', async (req) => {
   requireWrite(req);
   const body = (req.body ?? {}) as Record<string, unknown>;
   return runChart(req, [
-    {
-      op: 'bar.add',
-      row: (req.params as { row: string }).row,
-      title: body.title,
-      start: body.start,
-      end: body.end,
-      progress: body.progress,
-      color: body.color,
-    },
+    { op: 'section.update', section: (req.params as { section: string }).section, set: body },
   ]);
 });
 
-app.patch('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars/:bar', async (req) => {
+app.delete('/api/v1/forms/:slug/values/:id/chart/sections/:section', async (req) => {
   requireWrite(req);
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const params = req.params as { row: string; bar: string };
-  return runChart(req, [{ op: 'bar.update', row: params.row, bar: params.bar, set: body }]);
+  const force = String((req.query as Record<string, unknown>).force ?? '') === '1';
+  return runChart(req, [
+    { op: 'section.delete', section: (req.params as { section: string }).section, force },
+  ]);
 });
 
-app.delete('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars/:bar', async (req) => {
+app.get('/api/v1/forms/:slug/values/:id/chart/tasks', async (req) => {
+  const { form, id, sid } = chartTarget(req);
+  const chart = normalizeChart(state.get(form, sid, id));
+  const section = String((req.query as Record<string, unknown>).section ?? '').trim();
+  const tasks = section
+    ? chart.tasks.filter((task) => task.section === section)
+    : chart.tasks;
+  return { tasks, version: chartVersion(chart) };
+});
+
+app.post('/api/v1/forms/:slug/values/:id/chart/tasks', async (req) => {
   requireWrite(req);
-  const params = req.params as { row: string; bar: string };
-  return runChart(req, [{ op: 'bar.delete', row: params.row, bar: params.bar }]);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return runChart(req, [{ op: 'task.add', ...body }]);
+});
+
+app.patch('/api/v1/forms/:slug/values/:id/chart/tasks/:task', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return runChart(req, [
+    { op: 'task.update', task: (req.params as { task: string }).task, set: body },
+  ]);
+});
+
+app.delete('/api/v1/forms/:slug/values/:id/chart/tasks/:task', async (req) => {
+  requireWrite(req);
+  return runChart(req, [{ op: 'task.delete', task: (req.params as { task: string }).task }]);
 });
 
 app.get('/api/v1/forms/:slug/values/:id/chart/milestones', async (req) => {

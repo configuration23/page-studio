@@ -108,9 +108,10 @@ GET  /api/v1/forms/<slug>/elements/<id>/html  разметка одного эл
 GET  /api/v1/forms/<slug>/values/<id>/chart   диаграмма: значение и версия
 PUT  /api/v1/forms/<slug>/values/<id>/chart   заменить диаграмму целиком
 POST /api/v1/forms/<slug>/values/<id>/chart/ops  операции списком (?dry=1 — примерка)
-GET  /api/v1/forms/<slug>/values/<id>/chart/rows  строки с id и полосами
-POST/PATCH/DELETE /api/v1/forms/<slug>/values/<id>/chart/rows[/<rowId>]  строки
-POST/PATCH/DELETE …/chart/rows/<rowId>/bars[/<barId>]  полосы
+GET  /api/v1/forms/<slug>/values/<id>/chart/sections  секции с id
+POST/PATCH/DELETE …/chart/sections[/<sectionId>]  секции
+GET  /api/v1/forms/<slug>/values/<id>/chart/tasks  задачи (можно ?section=)
+POST/PATCH/DELETE …/chart/tasks[/<taskId>]  задачи
 GET/POST/PATCH/DELETE …/chart/milestones[/<id>]  вехи
 PATCH …/chart/range                          границы шкалы
 POST /api/v1/admin/forms/<slug>/logo       загрузить логотип страницы (PNG/JPEG, 600×600, 200 КБ)
