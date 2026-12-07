@@ -458,6 +458,49 @@ const COMMON = `# Справка портала
 - Если бэкенд недоступен или файл удалён, на странице будет «картинка недоступна»,
   а страница продолжит работать.
 
+## Правка диаграммы по частям
+
+Диаграмму можно сохранять целиком, а можно менять по сущностям — без гонок и без
+перезаписи всей картинки.
+
+| Метод | Адрес | Что делает |
+|---|---|---|
+| GET | \`…/values/<id>/chart?sid=<sid>\` | значение и версия |
+| PUT | \`…/values/<id>/chart\` | заменить целиком (загрузка из файла) |
+| DELETE | \`…/values/<id>/chart\` | очистить |
+| POST | \`…/values/<id>/chart/ops?sid=<sid>\` | операции списком; \`&dry=1\` — только примерка |
+| GET | \`…/chart/rows\` | строки с id и полосами |
+| POST | \`…/chart/rows\` | добавить строку |
+| PATCH/DELETE | \`…/chart/rows/<rowId>\` | переименовать / удалить |
+| POST | \`…/chart/rows/<rowId>/bars\` | добавить полосу |
+| PATCH/DELETE | \`…/chart/rows/<rowId>/bars/<barId>\` | поправить / удалить полосу |
+| GET/POST | \`…/chart/milestones\` | вехи |
+| PATCH/DELETE | \`…/chart/milestones/<id>\` | поправить / удалить веху |
+| PATCH | \`…/chart/range\` | границы шкалы |
+
+Запись требует \`Authorization: Bearer <PORTAL_TOKEN>\`.
+
+Пример операций:
+
+\`\`\`bash
+curl -X POST "<портал>/api/v1/forms/<страница>/values/<id>/chart/ops?sid=<sid>" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" \\
+  -H "Content-Type: application/json" \\
+  -d '{"ifVersion":"sha256:…","ops":[
+        {"op":"bar.update","row":"r1","bar":"b2","set":{"end":"2026-05-22"}},
+        {"op":"milestone.add","date":"2026-05-20","title":"Демо"}
+      ]}'
+\`\`\`
+
+- Строки и полосы ищутся по \`id\` (\`r1\`, \`b1\`) или по точному названию; если названий
+  несколько — \`409\` со списком кандидатов.
+- \`ifVersion\` защищает от перезаписи: если диаграмму уже изменили — \`409\` и текущая версия.
+- \`dry=1\` возвращает изменения и новое значение, но ничего не пишет — удобно для подтверждения.
+- Операции: \`row.add/update/delete/move\`, \`bar.add/update/delete/move\`,
+  \`milestone.add/update/delete/move\`, \`range.set\`, \`shift\` (сдвиг на N дней),
+  \`replace\`, \`clear\`.
+- Запись сериализуется по странице, сессии и элементу: параллельные правки не теряются.
+
 ## Экспорт и снимки
 
 \`/admin/settings\` → «Обслуживание»: скачать экспорт (один JSON со страницами,
@@ -564,6 +607,7 @@ export function guidePage(): string {
     .replace('<h2>Пользователи и доступ</h2>', '<h2 id="access">Пользователи и доступ</h2>')
     .replace('<h2>Вложенность и адреса</h2>', '<h2 id="nesting">Вложенность и адреса</h2>')
     .replace('<h2>Картинки с бэкенда</h2>', '<h2 id="media">Картинки с бэкенда</h2>')
+    .replace('<h2>Правка диаграммы по частям</h2>', '<h2 id="chart-ops">Правка диаграммы по частям</h2>')
     .replace('<h2>Экспорт и снимки</h2>', '<h2 id="export">Экспорт и снимки</h2>')
     .replace('<h2>Адреса</h2>', '<h2 id="api">Адреса</h2>')
     .replace('<h2>События и цели</h2>', '<h2 id="events">События и цели</h2>')
@@ -593,6 +637,7 @@ export function guidePage(): string {
     <a href="#visibility">Видимость и активность</a>
     <a href="#nesting">Вложенность и адреса</a>
     <a href="#media">Картинки с бэкенда</a>
+    <a href="#chart-ops">Правка диаграммы по частям</a>
     <a href="#export">Экспорт и снимки</a>
     <a href="#errors">Частые ошибки</a>
     <div class="group">Элементы</div>

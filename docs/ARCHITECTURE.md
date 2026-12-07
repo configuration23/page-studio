@@ -104,6 +104,14 @@ GET  /api/v1/admin/users                   список, создание, пр�
 GET  /admin/settings                       общие настройки портала
 GET  /api/v1/admin/settings                настройки: чтение и запись
 GET  /api/v1/forms/<slug>/elements/<id>/html  разметка одного элемента (для SSE)
+GET  /api/v1/forms/<slug>/values/<id>/chart   диаграмма: значение и версия
+PUT  /api/v1/forms/<slug>/values/<id>/chart   заменить диаграмму целиком
+POST /api/v1/forms/<slug>/values/<id>/chart/ops  операции списком (?dry=1 — примерка)
+GET  /api/v1/forms/<slug>/values/<id>/chart/rows  строки с id и полосами
+POST/PATCH/DELETE /api/v1/forms/<slug>/values/<id>/chart/rows[/<rowId>]  строки
+POST/PATCH/DELETE …/chart/rows/<rowId>/bars[/<barId>]  полосы
+GET/POST/PATCH/DELETE …/chart/milestones[/<id>]  вехи
+PATCH …/chart/range                          границы шкалы
 POST /api/v1/admin/forms/<slug>/logo       загрузить логотип страницы (PNG/JPEG, 600×600, 200 КБ)
 GET  /logo/<file>                           логотип страницы из data/logos
 

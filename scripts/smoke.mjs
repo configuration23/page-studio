@@ -640,6 +640,56 @@ async function main() {
       elementHtml.res.ok && String(elementHtml.body.html || '').includes('<svg class="chart"'),
     );
 
+    const chartGet = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
+    check(
+      'диаграмма: версия и строки',
+      chartGet.res.ok && Boolean(chartGet.body.version) && chartGet.body.value.rows.length === 1,
+    );
+
+    const chartDry = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/ops?sid=${sid}&dry=1`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ ops: [{ op: 'milestone.add', date: '2026-06-15', title: 'Демо' }] }),
+    });
+    check(
+      'диаграмма: примерка не пишет',
+      chartDry.res.ok && chartDry.body.dry === true && chartDry.body.value.milestones.length === 2,
+    );
+
+    const chartOps = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/ops?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ ops: [{ op: 'milestone.add', date: '2026-06-15', title: 'Демо' }] }),
+    });
+    check(
+      'диаграмма: правка по частям',
+      chartOps.res.ok && chartOps.body.value.milestones.some((item) => item.title === 'Демо'),
+    );
+
+    const chartRows = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart/rows?sid=${sid}`);
+    check(
+      'диаграмма: список строк',
+      chartRows.res.ok && chartRows.body.rows.length === 1 && Boolean(chartRows.body.rows[0].id),
+    );
+
+    await Promise.all(
+      [1, 2, 3].map((n) =>
+        api(`/api/v1/forms/${PAGE}/values/roadmap/chart/ops?sid=${sid}`, {
+          method: 'POST',
+          headers: json,
+          body: JSON.stringify({
+            ops: [{ op: 'milestone.add', date: `2026-07-0${n}`, title: `Параллель ${n}` }],
+          }),
+        }),
+      ),
+    );
+    const chartParallel = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
+    check(
+      'диаграмма: параллельные правки не теряются',
+      chartParallel.res.ok && chartParallel.body.value.milestones.length === 5,
+      `вех: ${chartParallel.body?.value?.milestones?.length}`,
+    );
+
     // --- пользователи, вход и доступ -------------------------------------------
     const memberName = `smoke-${randomBytes(3).toString('hex')}`;
     const outsiderName = `smoke-${randomBytes(3).toString('hex')}`;

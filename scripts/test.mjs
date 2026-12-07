@@ -20,3 +20,4 @@ import '../test/nesting.test.mjs';
 import '../test/mediaproxy.test.mjs';
 import '../test/index.test.mjs';
 import '../test/help.test.mjs';
+import '../test/chartops.test.mjs';

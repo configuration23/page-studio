@@ -187,7 +187,7 @@ export type ChartBar = {
   color?: string;
 };
 export type ChartRow = { id?: string; title?: string; bars?: ChartBar[] };
-export type ChartMilestone = { date?: string; title?: string };
+export type ChartMilestone = { id?: string; date?: string; title?: string };
 
 const CHART_COLORS = ['#4f8cff', '#2ea043', '#d29922', '#a371f7', '#f85149', '#39c5cf'];
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -238,7 +238,11 @@ export function chartData(value: unknown): {
   const milestones = (Array.isArray(data.milestones) ? data.milestones : [])
     .filter((item) => item && typeof item === 'object' && Number.isFinite(Date.parse(String(item.date))))
     .slice(0, 30)
-    .map((item) => ({ date: String(item.date), title: typeof item.title === 'string' ? item.title.slice(0, 80) : '' }));
+    .map((item) => ({
+      id: typeof item.id === 'string' ? item.id : undefined,
+      date: String(item.date),
+      title: typeof item.title === 'string' ? item.title.slice(0, 80) : '',
+    }));
 
   let from = Date.parse(String(data.from));
   let to = Date.parse(String(data.to));

@@ -15,6 +15,7 @@ import { ComboOptionsStore, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
 import { imageSize } from './imagelib.js';
+import { ChartError, applyChartOps, chartVersion, normalizeChart } from './chartops.js';
 import { isAllowedMediaUrl, parseMediaHosts } from './mediaproxy.js';
 import { chainOf, descendantsOf, pathOf, wouldCycle } from './nesting.js';
 import { guidePage } from './help.js';
@@ -146,6 +147,7 @@ class HttpError extends Error {
     readonly statusCode: number,
     message: string,
     readonly issues?: string[],
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -471,9 +473,10 @@ app.addHook('onSend', async (_req, reply, payload) => {
 app.setErrorHandler((rawError: unknown, _req, reply) => {
   const error = rawError as Error & { statusCode?: number };
   if (error instanceof HttpError) {
-    reply
-      .code(error.statusCode)
-      .send(error.issues ? { error: error.message, issues: error.issues } : { error: error.message });
+    const body: Record<string, unknown> = { error: error.message };
+    if (error.issues) body.issues = error.issues;
+    if (error.details) body.details = error.details;
+    reply.code(error.statusCode).send(body);
     return;
   }
   // ошибки Fastify (пустое тело, неверный JSON, слишком большой файл) — это 4xx
@@ -911,6 +914,196 @@ app.post('/api/v1/forms/:slug/values/:id', async (req, reply) => {
   state.set(form, sid, el.id, value);
   log.add({ kind: 'value', page: form.slug, name: `${form.slug}.post_${el.id}`, sid, ok: true });
   return { value };
+});
+
+/** --- диаграмма: правка по частям ------------------------------------------ */
+
+const chartQueues = new Map<string, Promise<unknown>>();
+
+/** Очередь по странице+сессии+элементу: две правки не перезаписывают друг друга. */
+function chartLock<T>(key: string, task: () => T): Promise<T> {
+  const previous = chartQueues.get(key) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  chartQueues.set(key, next.catch(() => undefined) as Promise<unknown>);
+  return next;
+}
+
+function chartTarget(req: FastifyRequest): { form: Form; id: string; sid: string } {
+  const params = req.params as { slug: string; id: string };
+  const form = getForm(params.slug);
+  const el = getElement(form, params.id);
+  if (el.kind !== 'chart') throw new HttpError(400, `«${el.id}» — не диаграмма`);
+  return { form, id: el.id, sid: requireSid(req) };
+}
+
+function requireWrite(req: FastifyRequest): void {
+  if (!authorized(req)) throw new HttpError(401, 'нужен Authorization: Bearer <PORTAL_TOKEN>');
+}
+
+function chartError(error: unknown): never {
+  if (error instanceof ChartError) {
+    throw new HttpError(error.status, error.message, undefined, error.details);
+  }
+  throw error;
+}
+
+async function runChart(
+  req: FastifyRequest,
+  ops: unknown,
+  options: { dry?: boolean; ifVersion?: string } = {},
+): Promise<{ value: unknown; version: string; changes: unknown[]; dry: boolean }> {
+  const { form, id, sid } = chartTarget(req);
+  const key = `${form.slug}:${sid}:${id}`;
+  return chartLock(key, () => {
+    const current = state.get(form, sid, id);
+    const version = chartVersion(current);
+    if (options.ifVersion && options.ifVersion !== version) {
+      throw new HttpError(409, 'диаграмму уже изменили: перечитайте и повторите', undefined, { version });
+    }
+    let result: ReturnType<typeof applyChartOps> | null = null;
+    try {
+      result = applyChartOps(current, ops);
+    } catch (error) {
+      chartError(error);
+    }
+    if (!result) throw new HttpError(500, 'не удалось применить операции');
+    if (!options.dry) {
+      state.set(form, sid, id, result.value);
+      log.add({ kind: 'value', page: form.slug, name: `${form.slug}.post_${id}`, sid, ok: true });
+    }
+    return {
+      value: result.value,
+      version: chartVersion(result.value),
+      changes: result.changes,
+      dry: Boolean(options.dry),
+    };
+  });
+}
+
+app.get('/api/v1/forms/:slug/values/:id/chart', async (req) => {
+  const { form, id, sid } = chartTarget(req);
+  const value = normalizeChart(state.get(form, sid, id));
+  return { value, version: chartVersion(value) };
+});
+
+app.put('/api/v1/forms/:slug/values/:id/chart', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as { value?: unknown; ifVersion?: string };
+  return runChart(req, [{ op: 'replace', value: body.value }], { ifVersion: body.ifVersion });
+});
+
+app.delete('/api/v1/forms/:slug/values/:id/chart', async (req) => {
+  requireWrite(req);
+  return runChart(req, [{ op: 'clear' }]);
+});
+
+app.post('/api/v1/forms/:slug/values/:id/chart/ops', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as { ops?: unknown; ifVersion?: string };
+  const dry = String((req.query as Record<string, unknown>).dry ?? '') === '1';
+  return runChart(req, body.ops, { dry, ifVersion: body.ifVersion });
+});
+
+app.get('/api/v1/forms/:slug/values/:id/chart/rows', async (req) => {
+  const { form, id, sid } = chartTarget(req);
+  const chart = normalizeChart(state.get(form, sid, id));
+  return { rows: chart.rows, version: chartVersion(chart) };
+});
+
+app.get('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
+  const { form, id, sid } = chartTarget(req);
+  const row = (req.params as { row: string }).row;
+  const byTitle = String((req.query as Record<string, unknown>).byTitle ?? '') === '1';
+  const chart = normalizeChart(state.get(form, sid, id));
+  const found = byTitle
+    ? chart.rows.filter((item) => item.title.trim().toLowerCase() === row.trim().toLowerCase())
+    : chart.rows.filter((item) => item.id === row);
+  if (found.length === 0) throw new HttpError(404, `строки «${row}» нет`);
+  if (found.length > 1) {
+    throw new HttpError(409, `строки «${row}»: несколько совпадений`, undefined, {
+      candidates: found.map((item) => ({ id: item.id, title: item.title })),
+    });
+  }
+  return { row: found[0], version: chartVersion(chart) };
+});
+
+app.post('/api/v1/forms/:slug/values/:id/chart/rows', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as { title?: unknown };
+  return runChart(req, [{ op: 'row.add', title: body.title }]);
+});
+
+app.patch('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return runChart(req, [{ op: 'row.update', row: (req.params as { row: string }).row, set: body }]);
+});
+
+app.delete('/api/v1/forms/:slug/values/:id/chart/rows/:row', async (req) => {
+  requireWrite(req);
+  return runChart(req, [{ op: 'row.delete', row: (req.params as { row: string }).row }]);
+});
+
+app.post('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return runChart(req, [
+    {
+      op: 'bar.add',
+      row: (req.params as { row: string }).row,
+      title: body.title,
+      start: body.start,
+      end: body.end,
+      progress: body.progress,
+      color: body.color,
+    },
+  ]);
+});
+
+app.patch('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars/:bar', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const params = req.params as { row: string; bar: string };
+  return runChart(req, [{ op: 'bar.update', row: params.row, bar: params.bar, set: body }]);
+});
+
+app.delete('/api/v1/forms/:slug/values/:id/chart/rows/:row/bars/:bar', async (req) => {
+  requireWrite(req);
+  const params = req.params as { row: string; bar: string };
+  return runChart(req, [{ op: 'bar.delete', row: params.row, bar: params.bar }]);
+});
+
+app.get('/api/v1/forms/:slug/values/:id/chart/milestones', async (req) => {
+  const { form, id, sid } = chartTarget(req);
+  const chart = normalizeChart(state.get(form, sid, id));
+  return { milestones: chart.milestones, version: chartVersion(chart) };
+});
+
+app.post('/api/v1/forms/:slug/values/:id/chart/milestones', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as { date?: unknown; title?: unknown };
+  return runChart(req, [{ op: 'milestone.add', date: body.date, title: body.title }]);
+});
+
+app.patch('/api/v1/forms/:slug/values/:id/chart/milestones/:milestone', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  return runChart(req, [
+    { op: 'milestone.update', milestone: (req.params as { milestone: string }).milestone, set: body },
+  ]);
+});
+
+app.delete('/api/v1/forms/:slug/values/:id/chart/milestones/:milestone', async (req) => {
+  requireWrite(req);
+  return runChart(req, [
+    { op: 'milestone.delete', milestone: (req.params as { milestone: string }).milestone },
+  ]);
+});
+
+app.patch('/api/v1/forms/:slug/values/:id/chart/range', async (req) => {
+  requireWrite(req);
+  const body = (req.body ?? {}) as { from?: unknown; to?: unknown };
+  return runChart(req, [{ op: 'range.set', from: body.from, to: body.to }]);
 });
 
 /** Точечное обновление разметки элемента: нужно схемам и диаграммам по SSE. */
