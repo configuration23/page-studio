@@ -695,6 +695,12 @@ async function main() {
         allValues.body.values.total_chart === 1,
       `chart: ${allValues.body.counts?.chart}`,
     );
+    check(
+      'подписи элементов в API',
+      allValues.body.labels &&
+        allValues.body.labels.prompt === 'Промпт' &&
+        allValues.body.labels.roadmap === 'План проекта',
+    );
 
     const chartParallel = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
     check(

@@ -851,9 +851,9 @@ app.get('/api/v1/forms/:slug/values/:id', async (req) => {
   }
   const sid = requireSid(req);
   if (el.kind === 'gallery') {
-    return { value: images.toGallery(form.slug, el.props.limit ?? 24) };
+    return { value: images.toGallery(form.slug, el.props.limit ?? 24), label: el.label ?? '' };
   }
-  return { value: state.get(form, sid, el.id) };
+  return { value: state.get(form, sid, el.id), label: el.label ?? '' };
 });
 
 /** Вся страница разом: значения, галереи и видимость для одной сессии. */
@@ -866,6 +866,7 @@ app.get('/api/v1/forms/:slug/values', async (req) => {
     sid,
     values: snapshot.values,
     counts: snapshot.counts,
+    labels: labelsOf(form),
     galleries: galleriesOf(form),
     ui: effectiveUi(form),
   };
@@ -1134,6 +1135,13 @@ app.get('/api/v1/forms/:slug/elements/:id/html', async (req) => {
   };
 });
 
+/** Подписи элементов по id: подпись — часть настроек, но бэкенду она нужна рядом со значениями. */
+function labelsOf(form: Form): Record<string, string> {
+  const labels: Record<string, string> = {};
+  for (const el of form.elements) if (el.label) labels[el.id] = el.label;
+  return labels;
+}
+
 /** Сколько элементов каждого вида на странице: нужно бэкенду, чтобы понять «всего N». */
 function kindCounts(form: Form): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -1192,6 +1200,7 @@ app.post('/api/v1/forms/:slug/events/:id', async (req, reply) => {
     ts: new Date().toISOString(),
     values: snapshot.values,
     counts: snapshot.counts,
+    labels: labelsOf(form),
   };
 
   const debounceKey = `${form.slug}:${sid}:${el.id}:${event}`;
