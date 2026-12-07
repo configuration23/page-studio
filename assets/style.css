@@ -431,6 +431,7 @@ a.img-open { color: inherit; }
   .canvas .el > .badge,
   .canvas .el > .hint-wrap,
   .canvas .el > .table-wrap,
+  .canvas .el .chart-box { width: 100%; }
   .canvas .el > .chart-wrap { width: 100%; box-sizing: border-box; }
   .canvas .el .imgbox img { max-width: 100%; height: auto; }
   .canvas .el .table-wrap,
@@ -444,3 +445,9 @@ a.img-open { color: inherit; }
 
 .gal .card.img-missing { display: flex; align-items: center; justify-content: center; background: #f3f5f8; border: 1px dashed #c3cbd8; }
 .gal .card.img-missing::after { content: 'нет'; color: #6b7787; font-size: 12px; }
+
+/* диаграмма: подпись сверху, SVG занимает остаток высоты */
+.chart-box { display: flex; flex-direction: column; height: 100%; }
+.chart-box > .cap { flex: none; }
+.chart-box > .chart-wrap { flex: 1; min-height: 0; height: auto; }
+.chart-box > .chart-empty { flex: 1; display: grid; place-items: center; }

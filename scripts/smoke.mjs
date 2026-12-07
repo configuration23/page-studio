@@ -56,7 +56,7 @@ const TEST_FORM = {
     { id: 'off', kind: 'button', x: 600, y: 560, w: 200, h: 40, disabled: true, label: 'Неактивна' },
     { id: 'kind', kind: 'combo', x: 600, y: 620, w: 300, h: 40, props: { options: ['Первый', 'Второй'], value: 'Первый' } },
     { id: 'grid', kind: 'table', x: 40, y: 660, w: 560, h: 130, props: { empty: 'Нет строк' } },
-    { id: 'roadmap', kind: 'chart', x: 40, y: 800, w: 880, h: 240, props: { empty: 'Нет плана' } },
+    { id: 'roadmap', kind: 'chart', x: 40, y: 800, w: 880, h: 240, label: 'План проекта', props: { empty: 'Нет плана' } },
     { id: 'more', kind: 'spoiler', x: 40, y: 1040, w: 480, h: 60, label: 'Подробности', props: { text: 'Скрытый текст' } },
     {
       id: 'docs',
@@ -631,7 +631,7 @@ async function main() {
     const pageChart = String((await api(`/p/${PAGE}?sid=${sid}`)).body);
     check(
       'диаграмма на странице',
-      pageChart.includes('<svg class="chart"') && pageChart.includes('Разработка') && pageChart.includes('Релиз'),
+      pageChart.includes('<svg class="chart"') && pageChart.includes('Разработка') && pageChart.includes('Релиз') && pageChart.includes('План проекта'),
     );
 
     const elementHtml = await api(`/api/v1/forms/${PAGE}/elements/roadmap/html?sid=${sid}`);

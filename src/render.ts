@@ -407,9 +407,13 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       return `<details class="spoiler"${p.open ? ' open' : ''}><summary>${title}</summary><div class="txt">${body}</div></details>`;
     }
     case 'chart': {
-      const svg = chartSvg(value, Math.max(200, el.w), Math.max(80, el.h));
+      // подпись — название диаграммы; на неё резервируем строку, чтобы SVG не вылезал
+      const title = label;
+      const height = Math.max(80, el.h - (label ? 22 : 0));
+      const svg = chartSvg(value, Math.max(200, el.w), height);
       const empty = escapeHtml(p.empty ?? 'Пока нет данных');
-      return svg ? `<div class="chart-wrap">${svg}</div>` : `<div class="chart-empty">${empty}</div>`;
+      const body = svg ? `<div class="chart-wrap">${svg}</div>` : `<div class="chart-empty">${empty}</div>`;
+      return `<div class="chart-box">${title}${body}</div>`;
     }
     case 'image': {
       const imageValue = value as ImageValue;

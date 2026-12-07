@@ -62,3 +62,32 @@ test('пустая диаграмма показывает текст из на�
   const html = renderPage(form, {}, {}, {});
   assert.ok(html.includes('Нет плана'));
 });
+
+test('подпись диаграммы показывается названием сверху', () => {
+  const withLabel = formSchema.parse({
+    slug: 'c',
+    title: 'C',
+    canvas: { width: 960, height: 600 },
+    elements: [
+      { id: 'plan', kind: 'chart', x: 0, y: 0, w: 880, h: 300, label: 'План проекта', props: {} },
+    ],
+  });
+  const html = renderPage(withLabel, { plan: value }, {}, {});
+  assert.ok(html.includes('<div class="cap">План проекта</div>'));
+  assert.ok(html.includes('<div class="chart-box">'));
+  assert.ok(html.includes('<svg class="chart"'));
+});
+
+test('пустая диаграмма тоже показывает подпись', () => {
+  const withLabel = formSchema.parse({
+    slug: 'c',
+    title: 'C',
+    canvas: { width: 960, height: 600 },
+    elements: [
+      { id: 'plan', kind: 'chart', x: 0, y: 0, w: 880, h: 300, label: 'План проекта', props: { empty: 'Нет плана' } },
+    ],
+  });
+  const html = renderPage(withLabel, {}, {}, {});
+  assert.ok(html.includes('<div class="cap">План проекта</div>'));
+  assert.ok(html.includes('Нет плана'));
+});
