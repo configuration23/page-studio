@@ -856,6 +856,19 @@ app.get('/api/v1/forms/:slug/values/:id', async (req) => {
   return { value: state.get(form, sid, el.id) };
 });
 
+/** Вся страница разом: значения, галереи и видимость для одной сессии. */
+app.get('/api/v1/forms/:slug/values', async (req) => {
+  const form = getForm((req.params as { slug: string }).slug);
+  const sid = requireSid(req);
+  return {
+    page: form.slug,
+    sid,
+    values: state.values(form, sid),
+    galleries: galleriesOf(form),
+    ui: effectiveUi(form),
+  };
+});
+
 app.post('/api/v1/forms/:slug/values/:id', async (req, reply) => {
   if (!authorized(req)) throw new HttpError(401, 'нужен Authorization: Bearer <PORTAL_TOKEN>');
   const params = req.params as { slug: string; id: string };

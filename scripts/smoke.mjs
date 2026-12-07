@@ -683,6 +683,12 @@ async function main() {
         }),
       ),
     );
+    const allValues = await api(`/api/v1/forms/${PAGE}/values?sid=${sid}`);
+    check(
+      'вся страница читается разом',
+      allValues.res.ok && allValues.body.values && Object.keys(allValues.body.values).length > 3 && Boolean(allValues.body.ui),
+    );
+
     const chartParallel = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
     check(
       'диаграмма: параллельные правки не теряются',

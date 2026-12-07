@@ -591,6 +591,7 @@ curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc1
 | GET | \`/p/<страница>\` | страница для пользователя |
 | GET | \`/api/v1/forms/<страница>/manifest\` | элементы, методы, цели (без адресов) |
 | GET | \`/api/v1/forms/<страница>/values/<id>?sid=<sid>\` | прочитать значение |
+| GET | \`/api/v1/forms/<страница>/values?sid=<sid>\` | вся страница разом: значения, галереи, видимость |
 | POST | \`/api/v1/forms/<страница>/values/<id>?sid=<sid>\` | записать значение (JSON или image/*) |
 | POST | \`/api/v1/forms/<страница>/events/<id>?sid=<sid>\` | браузер: событие |
 | GET | \`/api/v1/forms/<страница>/stream\` | SSE: изменения |

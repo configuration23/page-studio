@@ -88,6 +88,7 @@ GET  /p/<slug>                              страница для пользо
 GET  /api/v1/pages                          список со статусами (для обновления на клиенте)
 GET  /api/v1/forms/<slug>/manifest          элементы и их методы
 GET  /api/v1/forms/<slug>/values/<id>       {"value": ...}
+GET  /api/v1/forms/<slug>/values?sid=<sid>  все значения страницы, галереи и видимость
 POST /api/v1/forms/<slug>/values/<id>       запись: JSON или image/* байтами
 GET  /api/v1/forms/<slug>/values/<id>/options  варианты «Выбора»: список бэкенда или из настроек
 POST /api/v1/forms/<slug>/values/<id>/options  бэкенд: заменить список вариантов (общий)
