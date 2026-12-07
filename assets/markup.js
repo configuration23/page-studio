@@ -53,7 +53,8 @@
 
     for (var i = 0; i < lines.length; i += 1) {
       var line = lines[i];
-      if (line.trim() === '```') {
+      // ``` или ```bash — начало/конец блока кода; язык не подсвечиваем
+      if (/^```/.test(line.trim())) {
         flush();
         out.push(inCode ? '</code></pre>' : '<pre><code>');
         inCode = !inCode;

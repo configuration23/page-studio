@@ -81,7 +81,8 @@ function markupToHtml(source: string, startLevel = 2): string {
   };
 
   for (const line of lines) {
-    if (line.trim() === '```') {
+    // ``` или ```bash — начало/конец блока кода; язык не подсвечиваем
+    if (/^```/.test(line.trim())) {
       flushList();
       out.push(inCode ? '</code></pre>' : '<pre><code>');
       inCode = !inCode;

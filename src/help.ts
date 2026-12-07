@@ -460,47 +460,122 @@ const COMMON = `# Справка портала
 
 ## Правка диаграммы по частям
 
-Диаграмму можно сохранять целиком, а можно менять по сущностям — без гонок и без
-перезаписи всей картинки.
+Примеры ниже — для страницы \`roadmap\`, элемента \`plan\` и сессии \`abc123\`. Подставьте свои
+значения. Чтение работает без токена, запись — с \`Authorization: Bearer <PORTAL_TOKEN>\`.
 
-| Метод | Адрес | Что делает |
-|---|---|---|
-| GET | \`…/values/<id>/chart?sid=<sid>\` | значение и версия |
-| PUT | \`…/values/<id>/chart\` | заменить целиком (загрузка из файла) |
-| DELETE | \`…/values/<id>/chart\` | очистить |
-| POST | \`…/values/<id>/chart/ops?sid=<sid>\` | операции списком; \`&dry=1\` — только примерка |
-| GET | \`…/chart/rows\` | строки с id и полосами |
-| POST | \`…/chart/rows\` | добавить строку |
-| PATCH/DELETE | \`…/chart/rows/<rowId>\` | переименовать / удалить |
-| POST | \`…/chart/rows/<rowId>/bars\` | добавить полосу |
-| PATCH/DELETE | \`…/chart/rows/<rowId>/bars/<barId>\` | поправить / удалить полосу |
-| GET/POST | \`…/chart/milestones\` | вехи |
-| PATCH/DELETE | \`…/chart/milestones/<id>\` | поправить / удалить веху |
-| PATCH | \`…/chart/range\` | границы шкалы |
-
-Запись требует \`Authorization: Bearer <PORTAL_TOKEN>\`.
-
-Пример операций:
+### Прочитать значение и версию
 
 \`\`\`bash
-curl -X POST "<портал>/api/v1/forms/<страница>/values/<id>/chart/ops?sid=<sid>" \\
-  -H "Authorization: Bearer <PORTAL_TOKEN>" \\
-  -H "Content-Type: application/json" \\
-  -d '{"ifVersion":"sha256:…","ops":[
-        {"op":"bar.update","row":"r1","bar":"b2","set":{"end":"2026-05-22"}},
-        {"op":"milestone.add","date":"2026-05-20","title":"Демо"}
-      ]}'
+curl "<портал>/api/v1/forms/roadmap/values/plan/chart?sid=abc123"
 \`\`\`
 
-- Строки и полосы ищутся по \`id\` (\`r1\`, \`b1\`) или по точному названию; если названий
-  несколько — \`409\` со списком кандидатов.
-- \`ifVersion\` защищает от перезаписи: если диаграмму уже изменили — \`409\` и текущая версия.
-- \`dry=1\` возвращает изменения и новое значение, но ничего не пишет — удобно для подтверждения.
-- Операции: \`row.add/update/delete/move\`, \`bar.add/update/delete/move\`,
-  \`milestone.add/update/delete/move\`, \`range.set\`, \`shift\` (сдвиг на N дней),
-  \`replace\`, \`clear\`.
-- Запись сериализуется по странице, сессии и элементу: параллельные правки не теряются.
+\`\`\`json
+{
+  "value": {
+    "from": "2026-01-01",
+    "to": "2026-06-30",
+    "rows": [
+      { "id": "r1", "title": "Разработка", "bars": [
+        { "id": "b1", "title": "Спринт 1", "start": "2026-01-10", "end": "2026-03-01", "progress": 0.5 }
+      ]}
+    ],
+    "milestones": [{ "id": "m1", "date": "2026-05-01", "title": "Релиз" }]
+  },
+  "version": "sha256:34a31c23dff07e8b"
+}
+\`\`\`
 
+### Примерить правку (ничего не пишет)
+
+\`\`\`bash
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123&dry=1" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "ifVersion": "sha256:34a31c23dff07e8b",
+    "ops": [
+      { "op": "bar.update", "row": "r1", "bar": "b1", "set": { "end": "2026-03-15" } },
+      { "op": "milestone.add", "date": "2026-05-20", "title": "Демо" }
+    ]
+  }'
+\`\`\`
+
+В ответе \`"dry": true\`, новое значение и \`"changes"\`:
+
+\`\`\`json
+{ "op": "bar.update", "row": "r1", "id": "b1", "fields": ["end"] }
+\`\`\`
+
+### Применить
+
+Тот же запрос без \`&dry=1\`. Вернётся \`"dry": false\` и новая \`version\`.
+
+### Короткие пути — одна операция за вызов
+
+\`\`\`bash
+# добавить строку
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/rows?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+  -d '{ "title": "Тесты" }'
+
+# добавить полосу в строку r2
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/rows/r2/bars?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+  -d '{ "title": "Регресс", "start": "2026-03-01", "end": "2026-04-01", "progress": 0.4 }'
+
+# поправить полосу b1 в строке r1
+curl -X PATCH "<портал>/api/v1/forms/roadmap/values/plan/chart/rows/r1/bars/b1?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+  -d '{ "end": "2026-03-20", "color": "#2ea043" }'
+
+# добавить и удалить веху
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/milestones?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+  -d '{ "date": "2026-05-20", "title": "Демо" }'
+
+curl -X DELETE "<портал>/api/v1/forms/roadmap/values/plan/chart/milestones/m2?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>"
+
+# сдвинуть все полосы и вехи на неделю
+curl -X POST "<портал>/api/v1/forms/roadmap/values/plan/chart/ops?sid=abc123" \\
+  -H "Authorization: Bearer <PORTAL_TOKEN>" -H "Content-Type: application/json" \\
+  -d '{ "ops": [{ "op": "shift", "section": "all", "days": 7 }] }'
+\`\`\`
+
+### Если пришло 409
+
+\`\`\`json
+{ "error": "диаграмму уже изменили: перечитайте и повторите",
+  "details": { "version": "sha256:cd34…" } }
+\`\`\`
+
+Перечитайте \`GET …/chart\` и повторите с новым \`ifVersion\`. Так чужая правка не затирается.
+
+### Операции
+
+| op | поля |
+|---|---|
+| \`row.add\` | \`title\` |
+| \`row.update\` | \`row\`, \`set.title\` |
+| \`row.delete\` | \`row\` |
+| \`row.move\` | \`row\`, \`index\` |
+| \`bar.add\` | \`row\`, \`title\`, \`start\`, \`end\`, \`progress?\`, \`color?\` |
+| \`bar.update\` | \`row\`, \`bar\`, \`set.{title,start,end,progress,color}\` |
+| \`bar.delete\` | \`row\`, \`bar\` |
+| \`bar.move\` | \`row\`, \`bar\`, \`index\` |
+| \`milestone.add\` | \`date\`, \`title\` |
+| \`milestone.update\` | \`milestone\`, \`set.{date,title}\` |
+| \`milestone.delete\` | \`milestone\` |
+| \`milestone.move\` | \`milestone\`, \`index\` |
+| \`range.set\` | \`from\`, \`to\` |
+| \`shift\` | \`section\` (\`all\`, \`bars\`, \`milestones\`), \`days\` |
+| \`replace\` | \`value\` — заменить целиком |
+| \`clear\` | — |
+
+\`row\`, \`bar\`, \`milestone\` — это \`id\` (\`r1\`, \`b1\`, \`m1\`) или точное название. Если названий
+несколько — \`409\` со списком кандидатов. Ограничения: строк 50, полос в строке 20, вех 30.
+
+## Экспорт и снимки
 ## Экспорт и снимки
 
 \`/admin/settings\` → «Обслуживание»: скачать экспорт (один JSON со страницами,

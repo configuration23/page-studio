@@ -13,6 +13,7 @@ const cases = [
   '**жирный** и *курсив*',
   '- один\n- два',
   '```\nкод <b>\n```',
+  '```bash\ncurl -X POST "http://x" \\\n  -d \'{"a":1}\'\n```',
   '[ссылка](https://example.com) и `код`',
   '<script>alert(1)</script>',
   'a & b "кавычки" \'апостроф\'',
