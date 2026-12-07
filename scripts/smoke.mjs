@@ -688,6 +688,13 @@ async function main() {
       'вся страница читается разом',
       allValues.res.ok && allValues.body.values && Object.keys(allValues.body.values).length > 3 && Boolean(allValues.body.ui),
     );
+    check(
+      'счётчики элементов по видам',
+      allValues.body.counts &&
+        allValues.body.counts.chart === 1 &&
+        allValues.body.values.total_chart === 1,
+      `chart: ${allValues.body.counts?.chart}`,
+    );
 
     const chartParallel = await api(`/api/v1/forms/${PAGE}/values/roadmap/chart?sid=${sid}`);
     check(

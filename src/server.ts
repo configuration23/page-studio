@@ -860,10 +860,12 @@ app.get('/api/v1/forms/:slug/values/:id', async (req) => {
 app.get('/api/v1/forms/:slug/values', async (req) => {
   const form = getForm((req.params as { slug: string }).slug);
   const sid = requireSid(req);
+  const snapshot = valuesWithTotals(form, sid);
   return {
     page: form.slug,
     sid,
-    values: state.values(form, sid),
+    values: snapshot.values,
+    counts: snapshot.counts,
     galleries: galleriesOf(form),
     ui: effectiveUi(form),
   };
@@ -1132,6 +1134,24 @@ app.get('/api/v1/forms/:slug/elements/:id/html', async (req) => {
   };
 });
 
+/** Сколько элементов каждого вида на странице: нужно бэкенду, чтобы понять «всего N». */
+function kindCounts(form: Form): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const el of form.elements) counts[el.kind] = (counts[el.kind] ?? 0) + 1;
+  return counts;
+}
+
+/** Снимок значений сессии плюс total_<вид> для каждого вида и отдельный counts. */
+function valuesWithTotals(
+  form: Form,
+  sid: string,
+): { values: Record<string, unknown>; counts: Record<string, number> } {
+  const counts = kindCounts(form);
+  const values: Record<string, unknown> = { ...state.values(form, sid) };
+  for (const [kind, count] of Object.entries(counts)) values[`total_${kind}`] = count;
+  return { values, counts };
+}
+
 app.post('/api/v1/forms/:slug/events/:id', async (req, reply) => {
   const params = req.params as { slug: string; id: string };
   const form = getForm(params.slug);
@@ -1163,13 +1183,15 @@ app.post('/api/v1/forms/:slug/events/:id', async (req, reply) => {
 
   const event = events[0]!;
   const url = el.target ? targets.get(el.target) : null;
+  const snapshot = valuesWithTotals(form, sid);
   const payload = {
     page: form.slug,
     element: el.id,
     event,
     sid,
     ts: new Date().toISOString(),
-    values: { ...state.values(form, sid) },
+    values: snapshot.values,
+    counts: snapshot.counts,
   };
 
   const debounceKey = `${form.slug}:${sid}:${el.id}:${event}`;
