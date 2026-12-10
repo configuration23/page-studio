@@ -664,9 +664,9 @@
       .replace(/"/g, '&quot;');
   }
 
-  function renderCanvas() {
+  /** Высота канваса по содержимому: тянем элемент вниз — страница растёт. */
+  function fitCanvas() {
     if (!state.form) return;
-    canvas.style.width = state.form.canvas.width + 'px';
     var bottom = 320;
     state.form.elements.forEach(function (el) {
       bottom = Math.max(bottom, el.y + el.h);
@@ -675,6 +675,12 @@
     canvas.style.height = (fixed || bottom + 160) + 'px';
     // если элемент вылез за заданную высоту — подсвечиваем поле
     canvas.classList.toggle('overflow', Boolean(fixed) && bottom > fixed);
+  }
+
+  function renderCanvas() {
+    if (!state.form) return;
+    canvas.style.width = state.form.canvas.width + 'px';
+    fitCanvas();
     canvas.innerHTML = '';
     state.form.elements.forEach(function (el) {
       var node = document.createElement('div');
@@ -767,6 +773,7 @@
         showGuideX(mx.guide);
         showGuideY(my.guide);
         updateRectInputs(el);
+        fitCanvas();
       }
 
       function up() {
@@ -777,6 +784,7 @@
         node.removeEventListener('pointercancel', up);
         if (moved) markDirty();
         else history.pop();
+        fitCanvas();
       }
 
       node.addEventListener('pointermove', move);
@@ -821,6 +829,7 @@
         showGuideX(null);
         showGuideY(null);
         updateRectInputs(el);
+        fitCanvas();
       }
 
       function up() {
@@ -830,6 +839,7 @@
         handle.removeEventListener('pointercancel', up);
         if (moved) markDirty();
         else history.pop();
+        fitCanvas();
       }
 
       handle.addEventListener('pointermove', move);
