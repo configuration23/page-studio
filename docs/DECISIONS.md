@@ -203,9 +203,11 @@ Google Gantt, Frappe/DHTMLX) принят плоский список задач
 **Контекст.** Нужно выделять блоки: фон, рамка, выравнивание текста. У каждого вида свои
 props, дублировать поля в 15 видах — плохо.
 
-**Решение.** Общие props: `bg` (#hex), `border` (bool), `borderColor` (#hex), `align`
-(left/center/right). Рендер навешивает их на обёртку `.el`: `background`, `border:1px solid`,
-`text-align`; при рамке — `box-sizing: border-box`, чтобы размер не менялся. Инспектор
+**Решение.** Общие props: `bg` (#hex), `border` (bool), `borderColor` (#hex), `rounded`
+(bool), `align` (left/center/right). Рендер навешивает их на обёртку `.el`: `background`,
+`border:1px solid`, `text-align`; при рамке — `box-sizing: border-box` и `padding: 8px`,
+чтобы текст не лип к рамке; при `rounded` — `border-radius: 8px`, как у полей и кнопок.
+Инспектор
 показывает блок «Оформление» для всех видов.
 
 **Почему без цвета текста.** Просили фон и рамку; цвет текста конфликтует с готовыми стилями

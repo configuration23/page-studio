@@ -58,6 +58,8 @@ export const propsSchema = z.object({
   bg: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
   border: z.boolean().optional(),
   borderColor: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
+  /** Скруглить углы (8 px, как у полей и кнопок). */
+  rounded: z.boolean().optional(),
   size: z.enum(['s', 'm', 'l', 'xl']).optional(),
   placeholder: z.string().max(200).optional(),
   value: z.string().max(2000).optional(),

@@ -21,6 +21,7 @@ test('оформление элемента: фон, рамка и выравн�
           bg: '#ffeecc',
           border: true,
           borderColor: '#ff0000',
+          rounded: true,
           align: 'center',
         },
       },
@@ -31,6 +32,8 @@ test('оформление элемента: фон, рамка и выравн�
   assert.ok(html.includes('border:1px solid #ff0000'));
   assert.ok(html.includes('text-align:center'));
   assert.ok(html.includes('box-sizing:border-box'));
+  assert.ok(html.includes('padding:8px'));
+  assert.ok(html.includes('border-radius:8px'));
 });
 
 test('без оформления лишних стилей нет', () => {

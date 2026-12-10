@@ -491,6 +491,8 @@ function renderElement(
     props.bg ? `background:${props.bg}` : '',
     props.border ? `border:1px solid ${props.borderColor ?? '#d7dde5'}` : '',
     props.border ? 'box-sizing:border-box' : '',
+    props.border ? 'padding:8px' : '',
+    props.rounded ? 'border-radius:8px' : '',
     props.align ? `text-align:${props.align}` : '',
     // триггер открытия на странице не виден: он только отправляет событие
     isOnload ? 'display:none' : '',

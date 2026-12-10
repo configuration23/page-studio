@@ -693,8 +693,9 @@
       var design = '';
       if (el.props.bg) design += 'background:' + el.props.bg + ';';
       if (el.props.border) {
-        design += 'border:1px solid ' + (el.props.borderColor || '#d7dde5') + ';box-sizing:border-box;';
+        design += 'border:1px solid ' + (el.props.borderColor || '#d7dde5') + ';box-sizing:border-box;padding:8px;';
       }
+      if (el.props.rounded) design += 'border-radius:8px;';
       if (el.props.align) design += 'text-align:' + el.props.align + ';';
       node.style.cssText =
         'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px;' + design;
@@ -1260,6 +1261,10 @@
     html += row(
       'цвет рамки',
       '<input type="color" data-prop="p:borderColor" value="' + (el.props.borderColor || '#d7dde5') + '">'
+    );
+    html += row(
+      'углы',
+      '<label class="inline"><input type="checkbox" data-prop="p:rounded"' + (el.props.rounded ? ' checked' : '') + '> скруглить</label>'
     );
     html += row(
       'выравн.',
