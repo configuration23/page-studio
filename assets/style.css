@@ -458,3 +458,33 @@ a.img-open { color: inherit; }
 .md-spoiler summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
 .md-spoiler summary:hover { background: #eef2f8; }
 .md-spoiler-body { padding: 0 12px 10px; }
+
+/* Углы элемента: перекрываем радиусы внутренних поверхностей. */
+.el.el-corners-square { border-radius: 0; }
+.el.el-corners-square .inp,
+.el.el-corners-square .btn,
+.el.el-corners-square .imgbox,
+.el.el-corners-square .imgbox img,
+.el.el-corners-square .gal .card,
+.el.el-corners-square .table-wrap,
+.el.el-corners-square .chart-wrap,
+.el.el-corners-square .spoiler,
+.el.el-corners-square .md-spoiler,
+.el.el-corners-square .hint-body,
+.el.el-corners-square .badge,
+.el.el-corners-square .hint-mark,
+.el.el-corners-square .txt pre { border-radius: 0; }
+.el.el-corners-round { border-radius: 10px; }
+.el.el-corners-round .inp,
+.el.el-corners-round .btn,
+.el.el-corners-round .imgbox,
+.el.el-corners-round .imgbox img,
+.el.el-corners-round .gal .card,
+.el.el-corners-round .table-wrap,
+.el.el-corners-round .chart-wrap,
+.el.el-corners-round .spoiler,
+.el.el-corners-round .md-spoiler,
+.el.el-corners-round .hint-body,
+.el.el-corners-round .txt pre { border-radius: 10px; }
+.el.el-corners-round .badge { border-radius: 999px; }
+.el.el-corners-round .hint-mark { border-radius: 50%; }

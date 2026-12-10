@@ -482,6 +482,7 @@ function renderElement(
   const hidden = ui ? ui.hidden.includes(el.id) : el.hidden;
   const disabled = ui ? ui.disabled.includes(el.id) : el.disabled;
   const props = el.props;
+  const corners = props.corners ?? (props.rounded ? 'round' : 'auto');
   const style = [
     `left:${el.x}px`,
     `top:${el.y}px`,
@@ -492,7 +493,6 @@ function renderElement(
     props.border ? `border:1px solid ${props.borderColor ?? '#d7dde5'}` : '',
     props.border ? 'box-sizing:border-box' : '',
     props.border ? 'padding:8px' : '',
-    props.rounded ? 'border-radius:8px' : '',
     props.align ? `text-align:${props.align}` : '',
     // триггер открытия на странице не виден: он только отправляет событие
     isOnload ? 'display:none' : '',
@@ -500,7 +500,15 @@ function renderElement(
     .filter(Boolean)
     .join(';');
   const onload = isOnload ? ' data-onload="1"' : '';
-  const classes = ['el', `k-${el.kind}`, sizeClass(el), hidden ? 'is-hidden' : '', disabled ? 'is-disabled' : '']
+  const classes = [
+    'el',
+    `k-${el.kind}`,
+    sizeClass(el),
+    corners === 'round' ? 'el-corners-round' : '',
+    corners === 'square' ? 'el-corners-square' : '',
+    hidden ? 'is-hidden' : '',
+    disabled ? 'is-disabled' : '',
+  ]
     .filter(Boolean)
     .join(' ');
 

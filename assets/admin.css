@@ -524,3 +524,7 @@ main {
 .logo-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
 .logo-preview { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); }
 .modal-box input[type="file"] { padding: 6px; font-size: 12px; }
+
+/* углы элемента в превью */
+.el.el-corners-round .box { border-radius: 10px; }
+.el.el-corners-square .box { border-radius: 0; }

@@ -684,18 +684,20 @@
     canvas.innerHTML = '';
     state.form.elements.forEach(function (el) {
       var node = document.createElement('div');
+      var corners = el.props.corners || (el.props.rounded ? 'round' : 'auto');
       node.className =
         'el' +
         (isSelected(el.id) ? ' sel' : '') +
         (el.hidden ? ' is-hidden-designer' : '') +
-        (el.disabled ? ' is-disabled' : '');
+        (el.disabled ? ' is-disabled' : '') +
+        (corners === 'round' ? ' el-corners-round' : '') +
+        (corners === 'square' ? ' el-corners-square' : '');
       node.dataset.id = el.id;
       var design = '';
       if (el.props.bg) design += 'background:' + el.props.bg + ';';
       if (el.props.border) {
         design += 'border:1px solid ' + (el.props.borderColor || '#d7dde5') + ';box-sizing:border-box;padding:8px;';
       }
-      if (el.props.rounded) design += 'border-radius:8px;';
       if (el.props.align) design += 'text-align:' + el.props.align + ';';
       node.style.cssText =
         'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px;' + design;
@@ -1264,7 +1266,18 @@
     );
     html += row(
       'углы',
-      '<label class="inline"><input type="checkbox" data-prop="p:rounded"' + (el.props.rounded ? ' checked' : '') + '> скруглить</label>'
+      '<select data-prop="p:corners">' +
+        [
+          ['auto', 'как в дизайне'],
+          ['square', 'прямые'],
+          ['round', 'скруглённые'],
+        ]
+          .map(function (pair) {
+            var current = el.props.corners || (el.props.rounded ? 'round' : 'auto');
+            return '<option value="' + pair[0] + '"' + (current === pair[0] ? ' selected' : '') + '>' + pair[1] + '</option>';
+          })
+          .join('') +
+        '</select>'
     );
     html += row(
       'выравн.',
