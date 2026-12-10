@@ -416,6 +416,16 @@ const COMMON = `# Справка портала
 - бэкенд решает, что делать, и присылает обратно статус, картинку или текст;
 - страница обновляется сама (SSE), перезагружать её не нужно.
 
+## Маркдаун в тексте
+
+У «Текста», «Спойлера» и подписи можно включить формат «маркдаун»:
+
+- \`**жирный**\`, \`*курсив*\`, \`код\`, списки \`- пункт\`, ссылки \`[текст](https://…)\`;
+- \`%%серый%%\` — приглушённый текст, как комментарий;
+- \`::: spoiler Заголовок\` … \`:::\` — свёрнутый блок, раскрывается по клику.
+
+Синтаксис одинаковый на страницах и в справке.
+
 ## Авторизация
 
 | Что | Как | Для чего |
@@ -690,6 +700,11 @@ main a { color:var(--accent); }
 .k { font-size:11px; color:#6b7787; font-weight:400; }
 section h2 { scroll-margin-top:20px; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .toc { position:static; } }
+.md-muted { color: #8b949e; }
+.md-spoiler { border: 1px solid #2c3644; border-radius: 8px; background: #121722; margin: 8px 0; }
+.md-spoiler summary { cursor: pointer; padding: 8px 12px; font-weight: 600; color: #e6edf3; }
+.md-spoiler summary:hover { background: #171d29; }
+.md-spoiler-body { padding: 0 12px 10px; }
 `;
 
 /** Полная страница справки: общие разделы + раздел на каждый вид элемента. */
@@ -698,6 +713,7 @@ export function guidePage(): string {
   const sections = KINDS.map((kind) => kindSection(kind)).join('\n');
   const commonHtml = renderMarkdown(COMMON, 1)
     .replace('<h2>Как всё устроено</h2>', '<h2 id="how">Как всё устроено</h2>')
+    .replace('<h2>Маркдаун в тексте</h2>', '<h2 id="markdown">Маркдаун в тексте</h2>')
     .replace('<h2>Авторизация</h2>', '<h2 id="auth">Авторизация</h2>')
     .replace('<h2>Первая настройка</h2>', '<h2 id="setup">Первая настройка</h2>')
     .replace('<h2>Пользователи и доступ</h2>', '<h2 id="access">Пользователи и доступ</h2>')
@@ -725,6 +741,7 @@ export function guidePage(): string {
     <a href="#top"><b>Справка</b></a>
     <div class="group">Общее</div>
     <a href="#how">Как всё устроено</a>
+    <a href="#markdown">Маркдаун в тексте</a>
     <a href="#auth">Авторизация</a>
     <a href="#setup">Первая настройка</a>
     <a href="#access">Пользователи и доступ</a>

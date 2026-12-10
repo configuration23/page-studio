@@ -1899,6 +1899,7 @@ function settingsView() {
     envAdmin: data.envAdmin !== false,
     theme: data.theme ?? 'dark',
     mediaHosts: data.mediaHosts ?? [],
+    canvasPadCells: data.canvasPadCells ?? 2,
     backoff: data.backoff ?? { after: 5, baseMs: 1000, factor: 2, maxMs: 300000 },
     ldap: {
       enabled: Boolean(ldap.enabled),
@@ -2017,6 +2018,7 @@ function importSnapshot(raw: unknown, apply: boolean) {
     if (data.listView) settings.setListView(data.listView);
     if (data.theme) settings.setTheme(data.theme);
     if (data.mediaHosts) settings.setMediaHosts(data.mediaHosts);
+    if (typeof data.canvasPadCells === 'number') settings.setCanvasPadCells(data.canvasPadCells);
     if (typeof data.indexTitle === 'string' || typeof data.indexLead === 'string') {
       settings.setIndexText(String(data.indexTitle ?? ''), String(data.indexLead ?? ''));
     }
@@ -2095,6 +2097,7 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
     envAdmin?: unknown;
     theme?: unknown;
     mediaHosts?: unknown;
+    canvasPadCells?: unknown;
     backoff?: unknown;
   };
 
@@ -2120,6 +2123,13 @@ app.put('/api/v1/admin/settings', async (req, reply) => {
       throw new HttpError(400, 'вид списка: cards, rows, compact или tree');
     }
     settings.setListView(listView);
+  }
+  if ('canvasPadCells' in body) {
+    const cells = Math.trunc(Number(body.canvasPadCells));
+    if (!Number.isFinite(cells) || cells < 0 || cells > 40) {
+      throw new HttpError(400, 'отступ под содержимым: от 0 до 40 клеток');
+    }
+    settings.setCanvasPadCells(cells);
   }
   if ('mediaHosts' in body) {
     settings.setMediaHosts(parseMediaHosts(body.mediaHosts));

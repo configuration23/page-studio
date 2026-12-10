@@ -451,3 +451,10 @@ a.img-open { color: inherit; }
 .chart-box > .cap { flex: none; }
 .chart-box > .chart-wrap { flex: 1; min-height: 0; height: auto; }
 .chart-box > .chart-empty { flex: 1; display: grid; place-items: center; }
+
+/* маркдаун: серый текст и спойлер */
+.md-muted { color: var(--ink-muted); }
+.md-spoiler { border: 1px solid var(--edge); border-radius: 8px; background: #f7f8fa; color: #1b2330; margin: 8px 0; }
+.md-spoiler summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
+.md-spoiler summary:hover { background: #eef2f8; }
+.md-spoiler-body { padding: 0 12px 10px; }

@@ -97,6 +97,10 @@ export function renderSettingsPage(options: {
         </select>
       </label>
     </div>
+    <label>Отступ под содержимым в редакторе, клеток
+      <input id="canvas-pad" type="number" min="0" max="40" step="1">
+    </label>
+    <p class="hint">Сколько клеток сетки (8 px) оставлять под последним элементом на канвасе. По умолчанию 2.</p>
     <label>Хосты картинок с бэкенда
       <input id="media-hosts" placeholder="192.168.1.95:5678, cdn.local">
     </label>
@@ -180,6 +184,7 @@ export function renderSettingsPage(options: {
     document.getElementById('list-view').value = settings.listView || 'cards';
     document.getElementById('theme').value = settings.theme || 'dark';
     document.getElementById('media-hosts').value = (settings.mediaHosts || []).join(', ');
+    document.getElementById('canvas-pad').value = settings.canvasPadCells ?? 2;
     document.getElementById('default-page').value = settings.defaultPage || '';
     document.getElementById('stale-minutes').value = settings.staleMinutes || 30;
     document.getElementById('env-admin').checked = settings.envAdmin !== false;
@@ -301,6 +306,7 @@ export function renderSettingsPage(options: {
       mediaHosts: document.getElementById('media-hosts').value.split(',').map(function (item) {
         return item.trim();
       }).filter(Boolean),
+      canvasPadCells: parseInt(document.getElementById('canvas-pad').value, 10),
       defaultPage: document.getElementById('default-page').value,
       staleMinutes: parseInt(document.getElementById('stale-minutes').value, 10),
       envAdmin: document.getElementById('env-admin').checked,

@@ -12,6 +12,7 @@
   var BOLD = /\*\*([^*]+)\*\*/g;
   var EM = /(^|[^*])\*([^*]+)\*/g;
   var CODE = /`([^`]+)`/g;
+  var MUTED = /%%([^%]+)%%/g;
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -25,6 +26,7 @@
   function inline(text) {
     return text
       .replace(CODE, '<code>$1</code>')
+      .replace(MUTED, '<span class="md-muted">$1</span>')
       .replace(BOLD, '<strong>$1</strong>')
       .replace(EM, '$1<em>$2</em>')
       .replace(LINK, '<a href="$2" target="_blank" rel="noopener">$1</a>');
@@ -36,6 +38,7 @@
     var out = [];
     var list = null;
     var inCode = false;
+    var inSpoiler = false;
 
     function flush() {
       if (!list) return;
@@ -62,6 +65,20 @@
       }
       if (inCode) {
         out.push(line);
+        continue;
+      }
+      var spoiler = /^:::\s*spoiler\s*(.*)$/.exec(line.trim());
+      if (spoiler) {
+        flush();
+        var spoilerTitle = inline((spoiler[1] || '').trim()) || 'Подробнее';
+        out.push('<details class="md-spoiler"><summary>' + spoilerTitle + '</summary><div class="md-spoiler-body">');
+        inSpoiler = true;
+        continue;
+      }
+      if (inSpoiler && line.trim() === ':::') {
+        flush();
+        out.push('</div></details>');
+        inSpoiler = false;
         continue;
       }
       var heading = /^(#{1,3})\s+(.*)$/.exec(line);

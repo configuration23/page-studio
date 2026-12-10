@@ -21,6 +21,8 @@ export type Settings = {
   theme?: 'dark' | 'light' | 'auto';
   /** Белый список хостов для картинок с бэкенда (host:port). */
   mediaHosts?: string[];
+  /** Отступ под содержимым канваса в редакторе, в клетках сетки (8 px). */
+  canvasPadCells?: number;
   /** Задержка после неудачных попыток входа. */
   backoff?: {
     after: number;
@@ -102,6 +104,11 @@ export class SettingsStore {
 
   setEnvAdmin(enabled: boolean): void {
     this.data.envAdmin = enabled;
+    this.save();
+  }
+
+  setCanvasPadCells(cells: number): void {
+    this.data.canvasPadCells = cells;
     this.save();
   }
 

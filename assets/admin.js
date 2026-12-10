@@ -672,7 +672,7 @@
       bottom = Math.max(bottom, el.y + el.h);
     });
     var fixed = state.form.canvas.height;
-    canvas.style.height = (fixed || bottom + 160) + 'px';
+    canvas.style.height = (fixed || bottom + (state.canvasPadCells ?? 2) * 8) + 'px';
     // если элемент вылез за заданную высоту — подсвечиваем поле
     canvas.classList.toggle('overflow', Boolean(fixed) && bottom > fixed);
   }
@@ -690,8 +690,14 @@
         (el.hidden ? ' is-hidden-designer' : '') +
         (el.disabled ? ' is-disabled' : '');
       node.dataset.id = el.id;
+      var design = '';
+      if (el.props.bg) design += 'background:' + el.props.bg + ';';
+      if (el.props.border) {
+        design += 'border:1px solid ' + (el.props.borderColor || '#d7dde5') + ';box-sizing:border-box;';
+      }
+      if (el.props.align) design += 'text-align:' + el.props.align + ';';
       node.style.cssText =
-        'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px';
+        'left:' + el.x + 'px;top:' + el.y + 'px;width:' + el.w + 'px;height:' + el.h + 'px;' + design;
       node.innerHTML = preview(el) + '<i class="handle" title="потянуть за угол"></i>';
       bindDrag(node, el);
       bindResize(node.querySelector('.handle'), node, el);
@@ -1149,22 +1155,6 @@
             '> отдавать текст бэкенду</label>'
         );
       }
-      if (props.indexOf('align') >= 0) {
-        html += row(
-          'выравн.',
-          '<select data-prop="p:align">' +
-            [
-              ['left', 'слева'],
-              ['center', 'по центру'],
-              ['right', 'справа'],
-            ]
-              .map(function (pair) {
-                return '<option value="' + pair[0] + '"' + ((el.props.align || 'left') === pair[0] ? ' selected' : '') + '>' + pair[1] + '</option>';
-              })
-              .join('') +
-            '</select>'
-        );
-      }
       if (props.indexOf('format') >= 0) {
         html += row(
           'формат',
@@ -1256,6 +1246,36 @@
         html += row('в новом окне', '<input type="checkbox" data-prop="p:newWindow"' + (el.props.newWindow ? ' checked' : '') + '>');
       }
     }
+
+    html += '<h3>Оформление</h3>';
+    html += row(
+      'фон',
+      '<input type="color" data-prop="p:bg" value="' + (el.props.bg || '#ffffff') + '">' +
+        (el.props.bg ? '<button class="btn" data-clear="bg">убрать</button>' : '')
+    );
+    html += row(
+      'рамка',
+      '<label class="inline"><input type="checkbox" data-prop="p:border"' + (el.props.border ? ' checked' : '') + '> рамка</label>'
+    );
+    html += row(
+      'цвет рамки',
+      '<input type="color" data-prop="p:borderColor" value="' + (el.props.borderColor || '#d7dde5') + '">'
+    );
+    html += row(
+      'выравн.',
+      '<select data-prop="p:align">' +
+        [
+          ['', 'по умолчанию'],
+          ['left', 'слева'],
+          ['center', 'по центру'],
+          ['right', 'справа'],
+        ]
+          .map(function (pair) {
+            return '<option value="' + pair[0] + '"' + ((el.props.align || '') === pair[0] ? ' selected' : '') + '>' + pair[1] + '</option>';
+          })
+          .join('') +
+        '</select>'
+    );
 
     html += row('видимость', '<label class="inline"><input type="checkbox" data-prop="hidden"' + (el.hidden ? ' checked' : '') + '> скрыт на странице</label>');
     html += row('активность', '<label class="inline"><input type="checkbox" data-prop="disabled"' + (el.disabled ? ' checked' : '') + '> неактивен</label>');
@@ -2180,6 +2200,17 @@
       removeSelected();
       return;
     }
+    var clear = event.target.closest('button[data-clear]');
+    if (clear) {
+      var el = selected();
+      if (el) {
+        delete el.props[clear.dataset.clear];
+        markDirty();
+        renderCanvas();
+        renderInspector();
+      }
+      return;
+    }
     var copy = event.target.closest('button[data-copy]');
     if (copy) {
       copyText(copy.dataset.copy, 'метод ' + copy.dataset.copy);
@@ -2350,6 +2381,7 @@
       state.indexTitle = data.indexTitle || '';
       state.indexLead = data.indexLead || '';
       state.staleMinutes = data.staleMinutes ?? 30;
+      state.canvasPadCells = data.canvasPadCells ?? 2;
     })
     .catch(function () {
       // без настроек живём: галочка просто окажется снятой

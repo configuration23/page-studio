@@ -51,6 +51,7 @@ const MARKUP_LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
 const MARKUP_BOLD = /\*\*([^*]+)\*\*/g;
 const MARKUP_EM = /(^|[^*])\*([^*]+)\*/g;
 const MARKUP_CODE = /`([^`]+)`/g;
+const MARKUP_MUTED = /%%([^%]+)%%/g;
 
 /**
  * Минимальный маркдаун. Вход уже экранирован, поэтому сырой HTML не проходит:
@@ -59,6 +60,7 @@ const MARKUP_CODE = /`([^`]+)`/g;
 function markupInline(text: string): string {
   return text
     .replace(MARKUP_CODE, '<code>$1</code>')
+    .replace(MARKUP_MUTED, '<span class="md-muted">$1</span>')
     .replace(MARKUP_BOLD, '<strong>$1</strong>')
     .replace(MARKUP_EM, '$1<em>$2</em>')
     .replace(MARKUP_LINK, '<a href="$2" target="_blank" rel="noopener">$1</a>');
@@ -74,6 +76,7 @@ function markupToHtml(source: string, startLevel = 2): string {
   const out: string[] = [];
   let list: string[] | null = null;
   let inCode = false;
+  let inSpoiler = false;
 
   const flushList = (): void => {
     if (!list) return;
@@ -91,6 +94,20 @@ function markupToHtml(source: string, startLevel = 2): string {
     }
     if (inCode) {
       out.push(line);
+      continue;
+    }
+    const spoiler = /^:::\s*spoiler\s*(.*)$/.exec(line.trim());
+    if (spoiler) {
+      flushList();
+      const title = markupInline((spoiler[1] ?? '').trim()) || 'Подробнее';
+      out.push(`<details class="md-spoiler"><summary>${title}</summary><div class="md-spoiler-body">`);
+      inSpoiler = true;
+      continue;
+    }
+    if (inSpoiler && line.trim() === ':::') {
+      flushList();
+      out.push('</div></details>');
+      inSpoiler = false;
       continue;
     }
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
@@ -464,12 +481,17 @@ function renderElement(
   // ui — уже итог: настройки элемента с учётом переопределений бэкенда
   const hidden = ui ? ui.hidden.includes(el.id) : el.hidden;
   const disabled = ui ? ui.disabled.includes(el.id) : el.disabled;
+  const props = el.props;
   const style = [
     `left:${el.x}px`,
     `top:${el.y}px`,
     `width:${el.w}px`,
     `height:${el.h}px`,
     `--h:${el.h}px`,
+    props.bg ? `background:${props.bg}` : '',
+    props.border ? `border:1px solid ${props.borderColor ?? '#d7dde5'}` : '',
+    props.border ? 'box-sizing:border-box' : '',
+    props.align ? `text-align:${props.align}` : '',
     // триггер открытия на странице не виден: он только отправляет событие
     isOnload ? 'display:none' : '',
   ]

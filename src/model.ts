@@ -54,6 +54,10 @@ export const propsSchema = z.object({
   format: z.enum(['text', 'markdown']).optional(),
   /** Выравнивание текста внутри блока. */
   align: z.enum(['left', 'center', 'right']).optional(),
+  /** Оформление: фон, рамка и её цвет. */
+  bg: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
+  border: z.boolean().optional(),
+  borderColor: z.string().regex(/^#[0-9a-f]{3,8}$/i).optional(),
   size: z.enum(['s', 'm', 'l', 'xl']).optional(),
   placeholder: z.string().max(200).optional(),
   value: z.string().max(2000).optional(),
