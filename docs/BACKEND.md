@@ -57,6 +57,9 @@ n8n: http://192.168.1.10:5678/webhook/gen-push
 `values` — снимок всей формы на момент события, чтобы бэкенду не делать лишних
 запросов. `sid` нужно вернуть обратно: он адресует сессию.
 
+Дополнительно в событии есть `counts` (сколько элементов каждого вида), `labels`
+(подписи элементов) и `values.total_<вид>` — удобно для сводок и дашбордов.
+
 ## Три вызова, которые делает бэкенд
 
 Все — с заголовком `Authorization: Bearer <PORTAL_TOKEN>`.
@@ -149,6 +152,36 @@ curl -X POST "$PORTAL/api/v1/forms/clipart/ui/extra" \
 
 Чтение значений — `GET .../values/<id>?sid=...`; список методов страницы —
 `GET /api/v1/forms/<slug>/manifest`.
+
+### Диаграмма: правка по частям
+
+Диаграмма хранится как обычное значение, но для правок есть операции: не нужно
+перечитывать весь JSON и присылать его обратно.
+
+```bash
+# прочитать значение и версию
+curl "$PORTAL/api/v1/forms/roadmap/values/plan/chart?sid=$SID"
+
+# добавить задачу в новую секцию, сначала примерка
+curl -X POST "$PORTAL/api/v1/forms/roadmap/values/plan/chart/ops?sid=$SID&dry=1" \
+  -H "authorization: Bearer $PORTAL_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"ops": [{"op": "task.add", "section": "Спринт 2", "title": "Интерфейс",
+       "start": "2026-01-19", "durationDays": 10, "status": "active"}]}'
+
+# применить без dry и защититься от чужой правки
+curl -X POST "$PORTAL/api/v1/forms/roadmap/values/plan/chart/ops?sid=$SID" \
+  -H "authorization: Bearer $PORTAL_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"ifVersion": "sha256:…", "ops": [ … ]}'
+```
+
+Значение: `sections`, плоский `tasks`, `milestones`. `section` — id или название;
+незнакомая секция создаётся. `progress` — 0–100, `status` —
+`planned/active/done/risk/blocked`, `durationDays` заменяет `end`, `deps` хранит
+зависимости. Операции: `section.*`, `task.*`, `milestone.*`, `range.set`, `shift`,
+`replace`, `clear`; короткие пути — `/chart/sections`, `/chart/tasks`,
+`/chart/milestones`. Несовпавший `ifVersion` даёт `409` с текущей версией.
 
 ## Пример: n8n
 
