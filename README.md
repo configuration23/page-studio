@@ -78,6 +78,13 @@ TypeScript, Fastify 5, SSR и ванильный JavaScript без сборщи�
 | `assets/admin.js` | дизайнер и инспектор |
 | `assets/client.js` | поведение опубликованной страницы |
 
+Поток данных:
+
+```
+браузер ──событие──▶ портал ──webhook──▶ бэкенд
+        ◀──SSE─────          ◀──values───
+```
+
 Подробно — в [ARCHITECTURE](docs/ARCHITECTURE.md).
 
 ## Требования
