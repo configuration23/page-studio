@@ -136,8 +136,8 @@ docker compose -f docker/compose.example.yaml up -d --build
 ```bash
 pnpm typecheck   # типы
 pnpm build       # сборка
-pnpm test        # 120 юнит-проверок
-pnpm smoke       # 118 сквозных проверок: событие → статус → картинка
+pnpm test        # 123 юнит-проверки
+pnpm smoke       # 121 сквозная проверка: событие → статус → картинка
 ```
 
 CI — [`.github/workflows/ci.yml`](.github/workflows/ci.yml): типы, сборка, тесты.
