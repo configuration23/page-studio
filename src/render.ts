@@ -417,20 +417,22 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       // Картинка с бэкенда идёт через прокси портала: один источник, кэш, проверка хоста.
       const src = remote ? `/media/proxy?url=${encodeURIComponent(remote)}` : '';
       const img = src
-        ? `<img src="${src}" alt="${escapeHtml(el.label ?? '')}" onerror="this.parentNode.classList.add('img-missing');this.remove()">`
-        : '<div class="ph">картинки пока нет</div>';
+        ? `<img src="${src}" alt="${escapeHtml(el.label ?? '')}" onerror="this.closest('.imgbox').classList.add('img-missing');this.remove()">`
+        : '';
+      const body = img || '<div class="ph">картинки пока нет</div>';
       // «вписывать целиком» включено по умолчанию; выключено — заполняет с обрезкой
       const box = p.preview === false ? 'imgbox cover' : 'imgbox';
-      if (!src) return `${label}<div class="${box}">${img}</div>`;
-
+      // Обёртка клика есть всегда, даже пока картинки нет: SSE-обновление вставит
+      // изображение внутрь неё, и просмотр заработает без перезагрузки страницы.
       if (p.zoom) {
-        const href = p.newWindow ? ` data-href="${src}"` : '';
-        return `${label}<div class="${box}"><button type="button" class="img-open" data-zoom="1"${href} aria-label="Увеличить">${img}</button></div>`;
+        const href = p.newWindow ? ` data-href="${src}" data-new-window="1"` : '';
+        return `${label}<div class="${box}"><button type="button" class="img-open" data-zoom="1"${href} aria-label="Увеличить">${body}</button></div>`;
       }
       if (p.newWindow) {
-        return `${label}<div class="${box}"><a class="img-open" href="${src}" target="_blank" rel="noopener" aria-label="Открыть в новом окне">${img}</a></div>`;
+        const href = src ? ` href="${src}"` : '';
+        return `${label}<div class="${box}"><a class="img-open"${href} target="_blank" rel="noopener" aria-label="Открыть в новом окне">${body}</a></div>`;
       }
-      return `${label}<div class="${box}">${img}</div>`;
+      return `${label}<div class="${box}">${body}</div>`;
     }
     case 'gallery': {
       const limit = p.limit ?? 24;

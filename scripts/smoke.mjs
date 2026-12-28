@@ -322,6 +322,46 @@ async function main() {
     });
     check('список с повтором отклоняется', badOptions.res.status === 400, `код ${badOptions.res.status}`);
 
+    // админ поменял варианты в форме — старый список бэкенда больше не должен перекрывать новый
+    const kindAdminRes = await fetch(`${BASE}/api/v1/admin/forms/${PAGE}`, { headers: { cookie: session } });
+    const kindForm = (await kindAdminRes.json()).form;
+    const kindElement = kindForm?.elements?.find((el) => el.id === 'kind');
+    if (kindElement) {
+      kindElement.props.options = ['Новый 1', 'Новый 2'];
+      kindElement.props.value = 'Новый 1';
+    }
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ form: kindForm }),
+    });
+    await fetch(`${BASE}/api/v1/admin/forms/${PAGE}/publish`, {
+      method: 'POST',
+      headers: { cookie: session },
+    });
+    const newOptions = await api(`/api/v1/forms/${PAGE}/values/kind/options`);
+    check(
+      'правка вариантов в форме сбрасывает список бэкенда',
+      newOptions.body.options?.[0] === 'Новый 1' && newOptions.body.source === 'form',
+      JSON.stringify(newOptions.body),
+    );
+    const staleOptions = await api(`/api/v1/forms/${PAGE}/values/kind/options?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ options: ['Проект 1', 'Проект 2'] }),
+    });
+    check(
+      'старый список бэкенда не возвращает прежние варианты',
+      staleOptions.body.ignored === true && staleOptions.body.options?.[0] === 'Новый 1',
+      JSON.stringify(staleOptions.body),
+    );
+    const kindAfterEdit = await api(`/api/v1/forms/${PAGE}/values/kind?sid=${sid}`);
+    check(
+      'значение выбирается из новых вариантов',
+      kindAfterEdit.body.value === 'Новый 1',
+      String(kindAfterEdit.body.value),
+    );
+
     check(
       'манифест: у текста есть методы обмена',
       methods.includes(`${PAGE}.doc`) && methods.includes(`${PAGE}.post_doc`),

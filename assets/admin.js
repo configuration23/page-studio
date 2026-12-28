@@ -2255,7 +2255,19 @@
     if (prop.indexOf('p:') === 0) {
       var key = prop.slice(2);
       if (key === 'options') {
-        el.props.options = String(value).split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        var nextOptions = String(value).split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        el.props.options = nextOptions;
+        // Старое значение могло исчезнуть из списка — сразу выбираем допустимое,
+        // чтобы форма не падала на сохранении, и обновляем соседний select.
+        if (nextOptions.indexOf(el.props.value) < 0) el.props.value = nextOptions[0] || '';
+        var valueSelect = inspector.querySelector('select[data-prop="p:value"]');
+        if (valueSelect) {
+          valueSelect.innerHTML = nextOptions
+            .map(function (option) {
+              return '<option value="' + escapeHtml(option) + '"' + (option === el.props.value ? ' selected' : '') + '>' + escapeHtml(option) + '</option>';
+            })
+            .join('');
+        }
       } else {
         el.props[key] = value;
       }

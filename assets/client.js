@@ -59,13 +59,17 @@
   function setImage(node, value) {
     var box = node.querySelector('.imgbox');
     if (!box) return;
+    // Кнопка/ссылка «img-open» уже есть в разметке с самого начала — картинка
+    // появляется внутри неё, поэтому клик и лайтбокс работают без перезагрузки.
+    var host = box.querySelector('.img-open') || box;
     var img = box.querySelector('img');
     var ph = box.querySelector('.ph');
     var src = imageSrc(value);
     if (src) {
+      box.classList.remove('img-missing');
       if (!img) {
         img = document.createElement('img');
-        box.appendChild(img);
+        host.appendChild(img);
       }
       img.onerror = function () {
         box.classList.add('img-missing');
@@ -73,8 +77,19 @@
       };
       img.src = src;
       if (ph) ph.remove();
-    } else if (img) {
-      img.remove();
+      if (host.tagName === 'A') host.setAttribute('href', src);
+      if (host.tagName === 'BUTTON' && host.hasAttribute('data-new-window')) {
+        host.setAttribute('data-href', src);
+      }
+    } else {
+      if (img) img.remove();
+      box.classList.remove('img-missing');
+      if (!box.querySelector('.ph')) {
+        var empty = document.createElement('div');
+        empty.className = 'ph';
+        empty.textContent = 'картинки пока нет';
+        host.appendChild(empty);
+      }
     }
   }
 

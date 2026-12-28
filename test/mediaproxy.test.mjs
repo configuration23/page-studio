@@ -77,6 +77,39 @@ test('галерея с картинками с бэкенда рисует пр
   assert.ok(html.includes('title="кадр"'));
 });
 
+test('кнопка увеличения есть ещё до прихода картинки', () => {
+  const form = formSchema.parse({
+    slug: 'p',
+    title: 'P',
+    canvas: { width: 800 },
+    elements: [
+      { id: 'pic', kind: 'image', x: 0, y: 0, w: 400, h: 300, props: { zoom: true, newWindow: true } },
+    ],
+  });
+  const empty = renderPage(form, {}, {}, {});
+  assert.ok(empty.includes('class="img-open" data-zoom="1"'));
+  assert.ok(empty.includes('data-new-window="1"'));
+  assert.ok(empty.includes('картинки пока нет'));
+
+  const html = renderPage(form, { pic: { url: 'http://cdn.local/a.png' } }, {}, {});
+  assert.ok(html.includes('data-zoom="1"'));
+  assert.ok(html.includes('data-href="/media/proxy?url=http%3A%2F%2Fcdn.local%2Fa.png"'));
+  assert.ok(html.includes('<button type="button" class="img-open"'));
+  assert.ok(!html.includes('<div class="ph">картинки пока нет</div>'));
+});
+
+test('ссылка «в новом окне» есть до прихода картинки', () => {
+  const form = formSchema.parse({
+    slug: 'p',
+    title: 'P',
+    canvas: { width: 800 },
+    elements: [{ id: 'pic', kind: 'image', x: 0, y: 0, w: 400, h: 300, props: { newWindow: true } }],
+  });
+  const empty = renderPage(form, {}, {}, {});
+  assert.ok(empty.includes('<a class="img-open" target="_blank"'));
+  assert.ok(empty.includes('картинки пока нет'));
+});
+
 test('старое значение imageId не рисуется', () => {
   const form = formSchema.parse({
     slug: 'p',

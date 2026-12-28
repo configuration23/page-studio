@@ -11,7 +11,7 @@ import { pushEvent } from './push.js';
 import { TargetStore } from './targets.js';
 import { SettingsStore } from './settings.js';
 import { PageStateStore, PAGE_STATES } from './pagestate.js';
-import { ComboOptionsStore, validateOptions } from './combo.js';
+import { ComboOptionsStore, sameOptions, validateOptions } from './combo.js';
 import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
 import { imageSize } from './imagelib.js';
@@ -69,14 +69,37 @@ const pageStates = new PageStateStore(config.dataDir);
 const combos = new ComboOptionsStore(config.dataDir);
 
 /** Что показать в выборе: список бэкенда, если он был, иначе варианты из настроек. */
-function comboOptionsOf(form: Form): Record<string, string[]> {
+function comboOptionsOf(form: Form, useFormOnly = false): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const el of form.elements) {
     if (el.kind !== 'combo') continue;
-    const override = combos.get(form.slug, el.id);
-    if (override) out[el.id] = override;
+    if (!useFormOnly) {
+      const override = combos.get(form.slug, el.id);
+      if (override) out[el.id] = override;
+    }
   }
   return out;
+}
+
+/**
+ * После публикации с изменёнными вариантами старый список бэкенда больше не должен
+ * перекрывать новый: запоминаем его, чтобы повторный POST с ним был проигнорирован.
+ */
+function dropComboOverridesAfterPublish(slug: string, previous: Form | undefined, next: Form): void {
+  if (!previous) return;
+  const previousById = new Map(previous.elements.map((el) => [el.id, el]));
+  for (const el of next.elements) {
+    if (el.kind !== 'combo') continue;
+    const before = previousById.get(el.id);
+    const beforeOptions = before && before.kind === 'combo' ? (before.props.options ?? []) : null;
+    const nextOptions = el.props.options ?? [];
+    if (beforeOptions && sameOptions(beforeOptions, nextOptions)) continue;
+    const override = combos.get(slug, el.id);
+    combos.removeElement(slug, el.id);
+    if (override && !sameOptions(override, nextOptions)) combos.block(slug, el.id, override);
+    state.broadcast(slug, { id: '__options', value: { elementId: el.id, options: nextOptions }, version: 0 });
+    state.fixCombo(next, el.id, nextOptions);
+  }
 }
 
 function indexHeading(): { title?: string; lead?: string } {
@@ -679,7 +702,7 @@ app.get('/p/*', async (req, reply) => {
         parents,
         badge: isDraft ? 'черновик' : '',
         ui: effectiveUi(form),
-        comboOptions: comboOptionsOf(form),
+        comboOptions: comboOptionsOf(form, isDraft),
       }),
     );
 });
@@ -835,6 +858,27 @@ app.post('/api/v1/forms/:slug/values/:id/options', async (req, reply) => {
   if ('error' in checked) throw new HttpError(400, checked.error);
 
   const options = checked.options;
+  const formOptions = el.props.options ?? [];
+  const blocked = combos.getBlocked(form.slug, el.id);
+  if (blocked && sameOptions(blocked, options)) {
+    // Бэкенд повторяет список, который админ уже поменял в форме: не откатываем его.
+    state.fixCombo(form, el.id, formOptions);
+    log.add({
+      kind: 'value',
+      page: form.slug,
+      name: `${form.slug}.post_options_${el.id}`,
+      sid,
+      ok: true,
+      note: 'устаревший список проигнорирован',
+    });
+    return reply.send({
+      options: formOptions,
+      value: state.get(form, sid, el.id),
+      source: 'form',
+      ignored: true,
+    });
+  }
+  if (blocked) combos.clearBlocked(form.slug, el.id);
   combos.set(form.slug, el.id, options);
 
   const wanted = typeof body.value === 'string' ? body.value.trim() : '';
@@ -1731,6 +1775,7 @@ app.post('/api/v1/admin/forms/:slug/publish', async (req, reply) => {
   const draft = drafts.get(slug);
   const source = draft ?? forms.get(slug);
   if (!source) throw new HttpError(404, `формы «${slug}» нет`);
+  const previous = forms.get(slug);
 
   writeFileSync(
     publishedFile(config.formsDir, slug),
@@ -1738,6 +1783,7 @@ app.post('/api/v1/admin/forms/:slug/publish', async (req, reply) => {
     'utf8',
   );
   forms.set(slug, source);
+  dropComboOverridesAfterPublish(slug, previous, source);
   if (draft) {
     drafts.delete(slug);
     try {
