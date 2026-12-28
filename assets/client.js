@@ -52,10 +52,8 @@
   }
 
   function imageSrc(value) {
-    if (!value) return '';
-    if (value.imageId) return '/media/' + value.imageId;
-    if (value.url) return '/media/proxy?url=' + encodeURIComponent(value.url);
-    return '';
+    if (!value || !value.url) return '';
+    return '/media/proxy?url=' + encodeURIComponent(value.url);
   }
 
   function setImage(node, value) {
@@ -93,7 +91,7 @@
       return;
     }
     list.forEach(function (item) {
-      var src = item.imageId ? '/media/' + item.imageId : item.url ? '/media/proxy?url=' + encodeURIComponent(item.url) : '';
+      var src = item && item.url ? '/media/proxy?url=' + encodeURIComponent(item.url) : '';
       if (!src) return;
       var link = document.createElement('a');
       link.className = 'card';

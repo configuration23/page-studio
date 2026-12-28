@@ -29,7 +29,7 @@ cp .env.example .env
 
 ```bash
 # каталоги данных пишет пользователь node (uid 1000)
-sudo mkdir -p data/state data/generations data/logs
+sudo mkdir -p data/state data/logos data/logs
 sudo chown -R 1000:1000 data
 
 docker compose -f docker/compose.example.yaml up -d --build
@@ -73,8 +73,9 @@ curl -s http://127.0.0.1:3000/api/v1/forms/generation/manifest
 
 ## Бэкап и восстановление
 
-Всё состояние — один каталог `data/`: формы, значения сессий, картинки, журнал вызовов,
-пользователи (`users.json`) и сессии входа (`sessions.json`).
+Всё состояние — один каталог `data/`: формы, значения сессий (включая галереи — ссылки
+на картинки), логотипы, журнал вызовов, пользователи (`users.json`) и сессии входа
+(`sessions.json`). Картинки в `data` не хранятся: они на бэкенде.
 
 ```bash
 # бэкап
@@ -127,7 +128,7 @@ docker compose -f docker/compose.example.yaml up -d --build
 | `/admin` отдаёт 401 после ввода пароля | в `.env` другой `ADMIN_PASSWORD`; контейнер не перезапущен |
 | `/admin` отдаёт 503 | `ADMIN_PASSWORD` не задан |
 | Бэкенд получает 401 при записи | не тот `PORTAL_TOKEN` или заголовок не `Bearer` |
-| Картинки не сохраняются | у каталога `data/generations` нет прав для uid 1000 |
+| Картинки не показываются | хост из `url` не добавлен в «Хосты картинок с бэкенда», бэкенд недоступен или файл удалён — смотреть `/admin/settings` и `curl` по адресу из значения |
 | Страница не обновляется сама | nginx буферизует SSE: нужен `proxy_buffering off` |
 | Долгая генерация обрывается | `proxy_read_timeout` меньше времени работы бэкенда |
 | Событие не доходит до бэкенда | у элемента не выбрана цель или цель удалена — смотреть инспектор и «Цели событий» |
@@ -136,5 +137,22 @@ docker compose -f docker/compose.example.yaml up -d --build
 
 - журнал вызовов ротируется сам при 2 МБ (`calls.jsonl.1`);
 - снимки сессий старше 30 дней удаляются при старте;
-- картинки не чистятся: решать, что удалять, — владельцу. Каталог смотреть
-  через `du -sh data/generations`.
+- картинки портал не хранит и не чистит: файлами владеет и управляет бэкенд;
+- после перехода на картинки с бэкенда старые `data/generations` и ссылки `imageId` в
+  `data/state` удаляются разово (см. ниже).
+
+## Переход на картинки с бэкенда
+
+Портал больше не принимает байты и не отдаёт `/media/<id>` (410). Значения картинок —
+`{ "url": "…", "note": "…" }`, галереи — массивы таких объектов. Порядок разовой чистки:
+
+1. Остановить портал и сделать резервную копию `data/generations` и `data/state`
+   (проверить, что архив читается и не пуст).
+2. Заполнить `/admin/settings` → «Хосты картинок с бэкенда» (формат `host:port` через
+   запятую); бэкенд должен отдавать файлы по этому хосту.
+3. Примерка (ничего не меняет): `DATA_DIR=data node scripts/cleanup-legacy-images.mjs`.
+4. Применение: `DATA_DIR=data node scripts/cleanup-legacy-images.mjs --yes` — сбрасывает
+   старые значения `{ imageId }`, чистит ссылки в галереях и удаляет `data/generations`.
+   В контейнере: `docker run --rm -w /repo -v /opt/page-studio:/repo -e DATA_DIR=/repo/data
+   docker-page-studio node scripts/cleanup-legacy-images.mjs --yes`.
+5. Запустить портал, проверить страницу с картинкой и `GET /media/proxy?url=…`.

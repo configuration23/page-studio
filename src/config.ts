@@ -31,7 +31,6 @@ export type Config = {
   adminUser: string;
   adminPassword: string;
   token: string;
-  maxImageBytes: number;
   publicUrl: string;
   /** Куда указывает кнопка «подключить мок»: демо-драйвер рядом с порталом. */
   mockUrl: string;
@@ -55,7 +54,6 @@ export function loadConfig(): Config {
     adminUser: (process.env.ADMIN_USER ?? 'admin').trim() || 'admin',
     adminPassword: (process.env.ADMIN_PASSWORD ?? '').trim(),
     token,
-    maxImageBytes: int(process.env.MAX_IMAGE_BYTES, 20 * 1024 * 1024),
     publicUrl: process.env.PUBLIC_URL ?? `http://127.0.0.1:${port}`,
     mockUrl: process.env.MOCK_URL ?? 'http://ps-demo:7100/webhook/gen-push',
   };

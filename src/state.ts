@@ -5,7 +5,7 @@ import type { Form } from './model.js';
 
 export type Values = Record<string, unknown>;
 export type StatusValue = { state: 'idle' | 'queued' | 'running' | 'done' | 'failed'; text?: string };
-export type ImageValue = { imageId: string } | null;
+export type ImageValue = { url: string; note?: string } | null;
 export type Change = { id: string; value: unknown; version: number };
 
 /** Откуда взять варианты выбора: список бэкенда или null (тогда из настроек). */
@@ -39,6 +39,9 @@ function initial(form: Form): Values {
         break;
       case 'image':
         values[el.id] = null;
+        break;
+      case 'gallery':
+        values[el.id] = [];
         break;
       case 'list':
         values[el.id] = [];
@@ -160,6 +163,22 @@ export class StateStore {
       if (id !== UI_KEY && !(id in base)) delete values[id];
     }
     for (const el of form.elements) {
+      if (el.kind === 'image') {
+        // старые значения-ссылки на хранилище портала больше не открываются — сбрасываем
+        const current = values[el.id];
+        if (current && typeof current === 'object' && !('url' in (current as object))) {
+          values[el.id] = null;
+        }
+      }
+      if (el.kind === 'gallery') {
+        const current = values[el.id];
+        values[el.id] = Array.isArray(current)
+          ? current.filter(
+              (item) =>
+                !(item && typeof item === 'object' && 'imageId' in (item as object) && !('url' in (item as object))),
+            )
+          : [];
+      }
       if (el.kind !== 'combo') continue;
       const options = this.comboResolver?.(form.slug, el.id) ?? el.props.options ?? [];
       const current = values[el.id];

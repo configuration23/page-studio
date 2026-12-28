@@ -74,17 +74,30 @@ curl -X POST "$PORTAL/api/v1/forms/generation/values/status?sid=$SID" \
   -H "content-type: application/json" \
   -d '{"value":{"state":"running","text":"работаю"}}'
 
-# 2. картинка — байтами, не ссылкой
-curl -X POST "$PORTAL/api/v1/forms/generation/values/image?sid=$SID&note=prompt" \
+# 2. картинка — адресом, файл остаётся на бэкенде
+curl -X POST "$PORTAL/api/v1/forms/generation/values/image?sid=$SID" \
   -H "authorization: Bearer $PORTAL_TOKEN" \
-  -H "content-type: image/png" \
-  --data-binary @result.png
+  -H "content-type: application/json" \
+  -d '{"value":{"url":"http://192.168.1.95:5678/view/result.png","note":"prompt"}}'
 
 # 3. готово
 curl -X POST "$PORTAL/api/v1/forms/generation/values/status?sid=$SID" \
   -H "authorization: Bearer $PORTAL_TOKEN" \
   -H "content-type: application/json" \
   -d '{"value":{"state":"done","text":"готово"}}'
+```
+
+Хост из `url` должен быть в списке «Хосты картинок с бэкенда» в `/admin/settings`
+(формат `host:port`). Портал проверит это при записи и вернёт `400` для чужого хоста.
+Файл по этому адресу отдаёт сам бэкенд; браузер получает его через прокси портала.
+
+Галерея — массив `{url, note?}`. Запись картинки сама добавляет её в начало всех
+галерей страницы; отдельный явный список нужен, если порядок или подписи задаёт бэкенд:
+
+```bash
+curl -X POST "$PORTAL/api/v1/forms/generation/values/gallery?sid=$SID" \
+  -H "authorization: Bearer $PORTAL_TOKEN" -H "content-type: application/json" \
+  -d '{"value":[{"url":"http://192.168.1.95:5678/view/1.png","note":"первый кадр"}]}'
 ```
 
 ### Состояние страницы (необязательно)
@@ -192,8 +205,8 @@ curl -X POST "$PORTAL/api/v1/forms/roadmap/values/plan/chart/ops?sid=$SID" \
 | 3 | **HTTP Request** | POST статуса `running` |
 | 4 | **HTTP Request** | вызов своего генератора |
 | 5 | **Wait** | пауза и опрос готовности |
-| 6 | **HTTP Request** | получить результат, Response Format — *File*, Output Property — `data` |
-| 7 | **HTTP Request** | POST картинки: *Body Content Type → n8n Binary File*, поле `data`, `Content-Type: image/png` |
+| 6 | **HTTP Request** | получить результат и сохранить файл у себя; файл должен быть доступен по URL с хоста портала |
+| 7 | **HTTP Request** | POST картинки JSON: `{ "value": { "url": "http://…/result.png", "note": "…" } }` |
 | 8 | **HTTP Request** | POST статуса `done` |
 
 Ровно эти шаги делает `demo/driver.mjs` — он и есть эталон контракта, только вместо
@@ -205,8 +218,9 @@ curl -X POST "$PORTAL/api/v1/forms/roadmap/values/plan/chart/ops?sid=$SID" \
   `sid` — статус и картинка уйдут в никуда, страница ничего не покажет.
 - **Вебхук отвечает сразу.** Портал не ждёт бэкенд: 3 секунды, три попытки, итог в
   журнале. Долгая синхронная работа вебхука — лишние ошибки в журнале.
-- **Картинку отдавайте байтами.** Портал может стоять не в той же сети, что
-  генератор, поэтому ссылка на файл для него не всегда достижима.
+- **Картинка — по адресу с бэкенда.** Портал не хранит файлы: он проксирует их из
+  белого списка хостов (`mediaHosts`). Бэкенд должен отдавать файл по этому URL, пока
+  картинка нужна на странице. Если бэкенд недоступен, элемент покажет заглушку.
 - **CORS не нужен.** Браузер ходит только в портал, портал — только в бэкенд.
 - **Долгая работа — это нормально.** Опрос готовности на стороне бэкенда; портал
   ничего не ждёт и не опрашивает.

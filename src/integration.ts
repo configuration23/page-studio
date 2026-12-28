@@ -27,7 +27,9 @@ function sampleValue(el: Element): unknown {
     case 'combo':
       return el.props.options?.[0] ?? 'Вариант 1';
     case 'image':
-      return { imageId: '<id картинки>' };
+      return { url: 'http://backend.example/result.png', note: 'подпись' };
+    case 'gallery':
+      return [{ url: 'http://backend.example/1.png', note: 'кадр' }];
     default:
       return 'значение';
   }
@@ -48,7 +50,7 @@ export function buildIntegration(form: Form, resolveTarget: (name: string) => st
   const image = form.elements.find((el) => el.kind === 'image');
   const combo = form.elements.find((el) => el.kind === 'combo');
   const firstEvent = form.elements.find((el) => (EVENTS_OF[el.kind] ?? []).length > 0);
-  const valueElements = form.elements.filter((el) => hasValue(el) && el.kind !== 'image' && el.kind !== 'gallery');
+  const valueElements = form.elements.filter((el) => hasValue(el) && el.kind !== 'image');
 
   const events = form.elements.flatMap((el) =>
     (EVENTS_OF[el.kind] ?? []).map((event) => ({
@@ -106,10 +108,10 @@ export function buildIntegration(form: Form, resolveTarget: (name: string) => st
       id: 'image',
       title: 'Картинка',
       body: [
-        `curl -X POST "${PORTAL}/api/v1/forms/${slug}/values/${image.id}?sid=${SID}&note=подпись" \\`,
+        `curl -X POST "${PORTAL}/api/v1/forms/${slug}/values/${image.id}?sid=${SID}" \\`,
         `  -H "Authorization: Bearer ${TOKEN}" \\`,
-        '  -H "Content-Type: image/png" \\',
-        '  --data-binary @result.png',
+        '  -H "Content-Type: application/json" \\',
+        '  -d \'{"value": {"url": "http://backend.example/result.png", "note": "подпись"}}\'',
       ].join('\n'),
     });
   }
@@ -188,22 +190,20 @@ async def set_status(sid: str, state: str, text: str = "") -> None:
         json={"value": {"state": state, "text": text}},
     )
 
-${image ? `async def post_image(sid: str, path: str) -> None:
-    with open(path, "rb") as fh:
-        await client.post(
-            f"/api/v1/forms/{PAGE}/values/${imageId}",
-            params={"sid": sid},
-            content=fh.read(),
-            headers={"Content-Type": "image/png"},
-        )
+${image ? `async def post_image(sid: str, url: str) -> None:
+    await client.post(
+        f"/api/v1/forms/{PAGE}/values/${imageId}",
+        params={"sid": sid},
+        json={"value": {"url": url, "note": "результат"}},
+    )
 ` : ''}
 @app.post("/webhook")
 async def on_event(request: Request):
     payload = await request.json()
     sid = payload["sid"]
     await set_status(sid, "running", "в работе")
-    # ... здесь ваша работа: сгенерировать картинку и т.п.
-${image ? `    await post_image(sid, "result.png")` : '    # картинка: post_image(sid, "result.png")'}
+    # ... здесь ваша работа: сгенерировать картинку и положить её на бэкенд
+${image ? `    await post_image(sid, "http://backend.example/result.png")` : '    # картинка: post_image(sid, "url")'}
     await set_status(sid, "done", "готово")
     return {"ok": True}
 `;
@@ -225,11 +225,11 @@ async function setStatus(sid, state, text = '') {
   });
 }
 
-${image ? `async function postImage(sid, bytes) {
-  await fetch(\`\${PORTAL}/api/v1/forms/\${PAGE}/values/${imageId}?sid=\${encodeURIComponent(sid)}&note=\${encodeURIComponent('результат')}\`, {
+${image ? `async function postImage(sid, url) {
+  await fetch(\`\${PORTAL}/api/v1/forms/\${PAGE}/values/${imageId}?sid=\${encodeURIComponent(sid)}\`, {
     method: 'POST',
-    headers: { 'content-type': 'image/png', authorization: \`Bearer \${TOKEN}\` },
-    body: bytes,
+    headers: { 'content-type': 'application/json', authorization: \`Bearer \${TOKEN}\` },
+    body: JSON.stringify({ value: { url, note: 'результат' } }),
   });
 }
 
@@ -238,7 +238,7 @@ ${image ? `async function postImage(sid, bytes) {
   const sid = req.body.sid;
   await setStatus(sid, 'running', 'в работе');
   // ... здесь ваша работа
-${image ? "  // await postImage(sid, bytes);" : ''}
+${image ? "  // await postImage(sid, 'http://backend.example/result.png');" : ''}
   await setStatus(sid, 'done', 'готово');
 });
 

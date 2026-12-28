@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAllowedMediaUrl, parseMediaHosts } from '../dist/mediaproxy.js';
+import {
+  isAllowedMediaUrl,
+  parseMediaHosts,
+  normalizeImageRef,
+  normalizeGalleryItems,
+  MediaValueError,
+} from '../dist/mediaproxy.js';
 import { formSchema } from '../dist/model.js';
 import { renderPage } from '../dist/render.js';
 
@@ -30,4 +36,55 @@ test('картинка с бэкенда рисуется через прокс�
   const html = renderPage(form, { pic: { url: 'http://cdn.local/a.png' } }, {}, {});
   assert.ok(html.includes('/media/proxy?url=http%3A%2F%2Fcdn.local%2Fa.png'));
   assert.ok(html.includes('img-missing'));
+});
+
+test('картинка: только адрес из белого списка и подпись', () => {
+  const hosts = ['cdn.local'];
+  assert.deepEqual(normalizeImageRef({ url: 'https://cdn.local/a.png', note: ' кот ' }, hosts), {
+    url: 'https://cdn.local/a.png',
+    note: 'кот',
+  });
+  assert.deepEqual(normalizeImageRef('http://cdn.local/b.jpg', hosts), { url: 'http://cdn.local/b.jpg' });
+  assert.equal(normalizeImageRef(null, hosts), null);
+  assert.throws(() => normalizeImageRef({ url: 'http://evil.local/a.png' }, hosts), MediaValueError);
+  assert.throws(() => normalizeImageRef({ url: 'javascript:alert(1)' }, hosts), MediaValueError);
+  assert.throws(() => normalizeImageRef({}, hosts), MediaValueError);
+});
+
+test('галерея: массив ссылок и подписей, порядок сохраняется', () => {
+  const hosts = ['cdn.local'];
+  assert.deepEqual(
+    normalizeGalleryItems([{ url: 'http://cdn.local/1.png', note: 'первая' }, 'http://cdn.local/2.png'], hosts),
+    [
+      { url: 'http://cdn.local/1.png', note: 'первая' },
+      { url: 'http://cdn.local/2.png' },
+    ],
+  );
+  assert.deepEqual(normalizeGalleryItems(null, hosts), []);
+  assert.throws(() => normalizeGalleryItems([{ url: 'http://evil.local/x.png' }], hosts), MediaValueError);
+  assert.throws(() => normalizeGalleryItems({}, hosts), MediaValueError);
+});
+
+test('галерея с картинками с бэкенда рисует прокси', () => {
+  const form = formSchema.parse({
+    slug: 'p',
+    title: 'P',
+    canvas: { width: 800 },
+    elements: [{ id: 'gal', kind: 'gallery', x: 0, y: 0, w: 300, h: 200, props: {} }],
+  });
+  const html = renderPage(form, {}, { gal: [{ url: 'http://cdn.local/a.png', note: 'кадр' }] }, {});
+  assert.ok(html.includes('/media/proxy?url=http%3A%2F%2Fcdn.local%2Fa.png'));
+  assert.ok(html.includes('title="кадр"'));
+});
+
+test('старое значение imageId не рисуется', () => {
+  const form = formSchema.parse({
+    slug: 'p',
+    title: 'P',
+    canvas: { width: 800 },
+    elements: [{ id: 'pic', kind: 'image', x: 0, y: 0, w: 400, h: 300, props: {} }],
+  });
+  const html = renderPage(form, { pic: { imageId: 'abc123' } }, {}, {});
+  assert.ok(!html.includes('/media/abc123'));
+  assert.ok(html.includes('картинки пока нет'));
 });

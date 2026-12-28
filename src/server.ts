@@ -16,11 +16,17 @@ import { buildIntegration } from './integration.js';
 import { pageHealth } from './health.js';
 import { imageSize } from './imagelib.js';
 import { ChartError, applyChartOps, chartVersion, normalizeChart } from './chartops.js';
-import { isAllowedMediaUrl, parseMediaHosts } from './mediaproxy.js';
+import {
+  isAllowedMediaUrl,
+  parseMediaHosts,
+  normalizeImageRef,
+  normalizeGalleryItems,
+  MediaValueError,
+  type ImageRef,
+} from './mediaproxy.js';
 import { chainOf, descendantsOf, pathOf, wouldCycle } from './nesting.js';
 import { guidePage } from './help.js';
 import { StateStore, UI_CHANGE_ID } from './state.js';
-import { ImageStore } from './store.js';
 import { CallLog } from './log.js';
 import { renderIndex, renderNotFound, renderPage, tableData, chartData, renderElementBody } from './render.js';
 import { renderAdmin, renderForbidden, renderLogin } from './admin.js';
@@ -130,7 +136,6 @@ function indexItems(user: User | null): Array<{
     }));
 }
 const state = new StateStore(config.dataDir);
-const images = new ImageStore(config.dataDir);
 const log = new CallLog(200, join(config.logsDir, 'calls.jsonl'));
 
 // состояние спрашивает у хранилища актуальные варианты, чтобы не затирать выбор
@@ -153,7 +158,7 @@ class HttpError extends Error {
   }
 }
 
-const app = Fastify({ logger: false, bodyLimit: config.maxImageBytes + 4096 });
+const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
 
 // Время ответа по каждому запросу: без него «страница думает» нечем проверить.
 // Формат строки стабильный, чтобы по логам можно было считать статистику.
@@ -362,6 +367,22 @@ function requireSid(req: FastifyRequest): string {
 /** Приведение входящего значения к типу элемента: мусор не должен попадать в состояние. */
 function normalizeValue(el: Element, raw: unknown): unknown {
   switch (el.kind) {
+    case 'image': {
+      try {
+        return normalizeImageRef(raw, settings.get().mediaHosts ?? []);
+      } catch (error) {
+        if (error instanceof MediaValueError) throw new HttpError(400, `«${el.id}»: ${error.message}`);
+        throw error;
+      }
+    }
+    case 'gallery': {
+      try {
+        return normalizeGalleryItems(raw, settings.get().mediaHosts ?? []);
+      } catch (error) {
+        if (error instanceof MediaValueError) throw new HttpError(400, `«${el.id}»: ${error.message}`);
+        throw error;
+      }
+    }
     case 'check': {
       if (typeof raw !== 'boolean') throw new HttpError(400, `«${el.id}»: ожидал true/false`);
       return raw;
@@ -436,10 +457,12 @@ function normalizeValue(el: Element, raw: unknown): unknown {
   }
 }
 
-function galleriesOf(form: Form): Record<string, Array<{ imageId: string; note?: string }>> {
-  const out: Record<string, Array<{ imageId: string; note?: string }>> = {};
+function galleriesOf(form: Form, values: Record<string, unknown>): Record<string, ImageRef[]> {
+  const out: Record<string, ImageRef[]> = {};
   for (const el of form.elements) {
-    if (el.kind === 'gallery') out[el.id] = images.toGallery(form.slug, el.props.limit ?? 24);
+    if (el.kind === 'gallery') {
+      out[el.id] = Array.isArray(values[el.id]) ? (values[el.id] as ImageRef[]) : [];
+    }
   }
   return out;
 }
@@ -650,7 +673,7 @@ app.get('/p/*', async (req, reply) => {
   return reply
     .type('text/html; charset=utf-8')
     .send(
-      renderPage(form, values, galleriesOf(form), {
+      renderPage(form, values, galleriesOf(form, values), {
         footer,
         nav,
         parents,
@@ -675,13 +698,17 @@ app.get('/media/proxy', async (req, reply) => {
     const res = await fetch(raw, { signal: controller.signal, redirect: 'error' });
     if (!res.ok) return reply.code(502).send({ error: `бэкенд ответил ${res.status}` });
     const type = String(res.headers.get('content-type') ?? '');
-    if (!/^image\/(png|jpeg|webp|gif)/i.test(type)) {
-      return reply.code(415).send({ error: 'не картинка: нужен png, jpeg, webp или gif' });
+    if (!/^image\/(png|jpeg|webp|gif|svg\+xml)/i.test(type)) {
+      return reply.code(415).send({ error: 'не картинка: нужен png, jpeg, webp, gif или svg' });
     }
     const data = Buffer.from(await res.arrayBuffer());
     if (data.length > 10 * 1024 * 1024) return reply.code(413).send({ error: 'картинка больше 10 МБ' });
     reply.header('cache-control', 'public, max-age=60');
     reply.header('x-content-type-options', 'nosniff');
+    if (/^image\/svg\+xml/i.test(type)) {
+      // svg может содержать скрипты: в песочнице без доступа к origin портала
+      reply.header('content-security-policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+    }
     return reply.type(type.split(';')[0]!).send(data);
   } catch {
     return reply.code(504).send({ error: 'бэкенд не ответил' });
@@ -690,16 +717,12 @@ app.get('/media/proxy', async (req, reply) => {
   }
 });
 
-app.get('/media/:id', async (req, reply) => {
-  const record = images.get((req.params as { id: string }).id);
-  if (!record) return reply.code(404).send({ error: 'картинки нет' });
-  reply.header('cache-control', 'public, max-age=31536000, immutable');
-  reply.header('x-content-type-options', 'nosniff');
-  if (record.contentType === 'image/svg+xml') {
-    reply.header('content-security-policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
-  }
-  return reply.type(record.contentType).send(createReadStream(images.pathOf(record)));
-});
+// Старые ссылки на хранилище портала больше не работают: картинки живут на бэкенде.
+app.get('/media/:id', async (_req, reply) =>
+  reply.code(410).send({
+    error: 'портал больше не хранит картинки: изображение отдаёт бэкенд через /media/proxy?url=…',
+  }),
+);
 
 /** Логотипы страниц для списка: отдельно от галереи, с жёсткими лимитами. */
 const LOGO_DIR = join(config.dataDir, 'logos');
@@ -846,9 +869,6 @@ app.get('/api/v1/forms/:slug/values/:id', async (req) => {
     throw new HttpError(400, `«${el.id}» (${el.kind}) значения не хранит`);
   }
   const sid = requireSid(req);
-  if (el.kind === 'gallery') {
-    return { value: images.toGallery(form.slug, el.props.limit ?? 24), label: el.label ?? '' };
-  }
   return { value: state.get(form, sid, el.id), label: el.label ?? '' };
 });
 
@@ -863,7 +883,7 @@ app.get('/api/v1/forms/:slug/values', async (req) => {
     values: snapshot.values,
     counts: snapshot.counts,
     labels: labelsOf(form),
-    galleries: galleriesOf(form),
+    galleries: galleriesOf(form, snapshot.values),
     ui: effectiveUi(form),
   };
 });
@@ -875,47 +895,6 @@ app.post('/api/v1/forms/:slug/values/:id', async (req, reply) => {
   const el = getElement(form, params.id);
   const sid = requireSid(req);
 
-  if (el.kind === 'gallery') {
-    throw new HttpError(400, 'галерея только читается: картинки кладутся в элемент image');
-  }
-
-  if (el.kind === 'image') {
-    const contentType = String(req.headers['content-type'] ?? '').split(';')[0]!.trim();
-    if (!contentType.startsWith('image/')) {
-      throw new HttpError(415, 'для image нужен Content-Type: image/png и тело-файл');
-    }
-    const body = req.body;
-    if (!Buffer.isBuffer(body) || body.length === 0) {
-      throw new HttpError(400, 'пустое тело картинки');
-    }
-    if (body.length > config.maxImageBytes) {
-      throw new HttpError(413, `картинка больше ${config.maxImageBytes} байт`);
-    }
-    const query = (req.query ?? {}) as Record<string, unknown>;
-    const note = typeof query.note === 'string' ? query.note : undefined;
-    const record = images.save({
-      bytes: body,
-      contentType,
-      page: form.slug,
-      element: el.id,
-      sid,
-      note,
-    });
-    const value = { imageId: record.id };
-    state.set(form, sid, el.id, value);
-    for (const gallery of form.elements) {
-      if (gallery.kind === 'gallery') {
-        state.publish(form.slug, sid, {
-          id: gallery.id,
-          value: images.toGallery(form.slug, gallery.props.limit ?? 24),
-          version: 0,
-        });
-      }
-    }
-    log.add({ kind: 'value', page: form.slug, name: `${form.slug}.post_${el.id}`, sid, ok: true, note: record.id });
-    return reply.code(201).send({ value, url: `/media/${record.id}` });
-  }
-
   const body = (req.body ?? {}) as { value?: unknown };
   const value = normalizeValue(el, body.value);
   // состояние сверяется с формой при каждом обращении, но если элемент всё же
@@ -924,6 +903,20 @@ app.post('/api/v1/forms/:slug/values/:id', async (req, reply) => {
     throw new HttpError(409, `«${el.id}» ещё не в состоянии этой сессии: обновите страницу`);
   }
   state.set(form, sid, el.id, value);
+  if (el.kind === 'image' && value) {
+    // Картинка попала в сессию — добавляем её в галереи этой страницы (свежие первыми).
+    for (const gallery of form.elements) {
+      if (gallery.kind !== 'gallery') continue;
+      const current = state.get(form, sid, gallery.id);
+      const list = Array.isArray(current) ? (current as ImageRef[]) : [];
+      const item = value as ImageRef;
+      const next = [{ url: item.url, ...(item.note ? { note: item.note } : {}) }, ...list].slice(
+        0,
+        gallery.props.limit ?? 24,
+      );
+      state.set(form, sid, gallery.id, next);
+    }
+  }
   log.add({ kind: 'value', page: form.slug, name: `${form.slug}.post_${el.id}`, sid, ok: true });
   return { value };
 });
@@ -1137,7 +1130,12 @@ app.get('/api/v1/forms/:slug/elements/:id/html', async (req) => {
   if (!sid) throw new HttpError(400, 'нужен sid (cookie ps_sid или ?sid=)');
   const values = state.values(form, sid);
   return {
-    html: renderElementBody(el, values[el.id], galleriesOf(form)[el.id] ?? [], comboOptionsOf(form)[el.id]),
+    html: renderElementBody(
+      el,
+      values[el.id],
+      galleriesOf(form, values)[el.id] ?? [],
+      comboOptionsOf(form)[el.id],
+    ),
   };
 });
 

@@ -33,10 +33,10 @@ const STATUS_TEXT: Record<string, string> = {
   failed: 'Ошибка',
 };
 
-export type GalleryItem = { imageId: string; note?: string; createdAt?: string };
+export type GalleryItem = { url: string; note?: string };
 
 type StatusValue = { state?: string; text?: string };
-type ImageValue = { imageId?: string; url?: string } | null;
+type ImageValue = { url?: string } | null;
 
 function sizeClass(el: Element): string {
   return `s-${el.props.size ?? 'm'}`;
@@ -413,14 +413,9 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
     }
     case 'image': {
       const imageValue = value as ImageValue;
-      const imageId = imageValue?.imageId ? String(imageValue.imageId) : '';
       const remote = imageValue?.url ? String(imageValue.url) : '';
       // Картинка с бэкенда идёт через прокси портала: один источник, кэш, проверка хоста.
-      const src = imageId
-        ? `/media/${escapeHtml(imageId)}`
-        : remote
-          ? `/media/proxy?url=${encodeURIComponent(remote)}`
-          : '';
+      const src = remote ? `/media/proxy?url=${encodeURIComponent(remote)}` : '';
       const img = src
         ? `<img src="${src}" alt="${escapeHtml(el.label ?? '')}" onerror="this.parentNode.classList.add('img-missing');this.remove()">`
         : '<div class="ph">картинки пока нет</div>';
@@ -441,13 +436,16 @@ function renderInner(el: Element, value: unknown, items: GalleryItem[], comboOpt
       const limit = p.limit ?? 24;
       const shown = items.slice(0, limit);
       const cards = shown
-        .map(
-          (item) =>
-            `<a class="card" href="/media/${escapeHtml(item.imageId)}" target="_blank" rel="noopener"${item.note ? ` title="${escapeHtml(item.note)}"` : ''}><img src="/media/${escapeHtml(item.imageId)}" alt="${escapeHtml(item.note ?? '')}" loading="lazy"></a>`,
-        )
+        .filter((item) => item.url)
+        .map((item) => {
+          const src = `/media/proxy?url=${encodeURIComponent(item.url)}`;
+          return `<a class="card" href="${escapeHtml(src)}" target="_blank" rel="noopener"${
+            item.note ? ` title="${escapeHtml(item.note)}"` : ''
+          }><img src="${escapeHtml(src)}" alt="${escapeHtml(item.note ?? '')}" loading="lazy"></a>`;
+        })
         .join('');
       const empty = `<div class="empty">${escapeHtml(p.empty ?? 'Пока пусто')}</div>`;
-      return `${label}<div class="gal" data-empty="${escapeHtml(p.empty ?? 'Пока пусто')}">${shown.length ? cards : empty}</div>`;
+      return `${label}<div class="gal" data-empty="${escapeHtml(p.empty ?? 'Пока пусто')}">${cards || empty}</div>`;
     }
     case 'list': {
       const items = Array.isArray(value) ? (value as string[]) : [];

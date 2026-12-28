@@ -473,6 +473,15 @@ async function main() {
 
     // вид списка страниц: меняем, проверяем и возвращаем как было
     const settingsBefore = await (await fetch(`${BASE}/api/v1/admin/settings`, { headers: { cookie: session } })).json();
+    const targetsForMedia = await (await fetch(`${BASE}/api/v1/admin/targets`, { headers: { cookie: session } })).json();
+    const demoTarget = (targetsForMedia.targets || []).find((item) => item.name === 'demo');
+    let demoHost = '';
+    try {
+      demoHost = new URL(demoTarget.url).host;
+    } catch {
+      /* цели нет или адрес битый — ниже проверки картинки честно упадут */
+    }
+    const mediaHostsBefore = Array.isArray(settingsBefore.mediaHosts) ? settingsBefore.mediaHosts : [];
     const viewChanged = await fetch(`${BASE}/api/v1/admin/settings`, {
       method: 'PUT',
       headers: { cookie: session, 'content-type': 'application/json' },
@@ -498,6 +507,7 @@ async function main() {
         indexTitle: settingsBefore.indexTitle || '',
         indexLead: settingsBefore.indexLead || '',
         staleMinutes: settingsBefore.staleMinutes ?? 30,
+        mediaHosts: [...new Set([...mediaHostsBefore, ...(demoHost ? [demoHost] : [])])],
       }),
     });
 
@@ -520,22 +530,53 @@ async function main() {
 
     const imageRes = await api(`/api/v1/forms/${PAGE}/values/image?sid=${sid}`, { headers: auth });
     const image = imageRes.body.value;
-    check('картинка записана', Boolean(image?.imageId), JSON.stringify(image));
+    check('картинка записана', Boolean(image?.url), JSON.stringify(image));
 
-    if (image?.imageId) {
-      const media = await fetch(`${BASE}/media/${image.imageId}`);
-      const type = media.headers.get('content-type') ?? '';
-      const bytes = (await media.arrayBuffer()).byteLength;
-      check('картинка отдаётся', media.ok && type.startsWith('image/') && bytes > 1000, `${type}, ${bytes} байт`);
+    if (image?.url) {
+      const proxied = await fetch(`${BASE}/media/proxy?url=${encodeURIComponent(image.url)}`);
+      const type = proxied.headers.get('content-type') ?? '';
+      const bytes = (await proxied.arrayBuffer()).byteLength;
+      check('картинка отдаётся через прокси', proxied.ok && type.startsWith('image/') && bytes > 1000, `${type}, ${bytes} байт`);
+      check('картинка хранится на бэкенде', new URL(image.url).host === demoHost, new URL(image.url).host);
+      const legacy = await fetch(`${BASE}/media/abcdef`);
+      check('старое хранилище картинок отключено', legacy.status === 410, `код ${legacy.status}`);
     }
 
     const gallery = await api(`/api/v1/forms/${PAGE}/values/gallery?sid=${sid}`, { headers: auth });
-    check('галерея видит картинку', Array.isArray(gallery.body.value) && gallery.body.value.length > 0);
+    check(
+      'галерея видит картинку',
+      Array.isArray(gallery.body.value) && gallery.body.value.length > 0 && Boolean(gallery.body.value[0]?.url),
+    );
+
+    if (image?.url) {
+      const gallerySet = await api(`/api/v1/forms/${PAGE}/values/gallery?sid=${sid}`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify({ value: [{ url: image.url, note: 'смоук' }] }),
+      });
+      check(
+        'галерея пишется явно',
+        gallerySet.res.ok && gallerySet.body.value?.[0]?.url === image.url && gallerySet.body.value?.[0]?.note === 'смоук',
+      );
+    }
+
+    const badImage = await api(`/api/v1/forms/${PAGE}/values/image?sid=${sid}`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ value: { url: 'http://evil.invalid/a.png' } }),
+    });
+    check('чужой хост картинки отклоняется', badImage.res.status === 400, `код ${badImage.res.status}`);
 
     const pageWithImage = await api(`/p/${PAGE}?sid=${sid}`);
     const htmlWithImage = String(pageWithImage.body);
     check('картинка открывается в слое', htmlWithImage.includes('data-zoom="1"'));
-    check('картинка открывается в новом окне', htmlWithImage.includes('data-href="/media/'));
+    check('картинка открывается в новом окне', htmlWithImage.includes('data-href="/media/proxy?url='));
+
+    await fetch(`${BASE}/api/v1/admin/settings`, {
+      method: 'PUT',
+      headers: { cookie: session, 'content-type': 'application/json' },
+      body: JSON.stringify({ mediaHosts: mediaHostsBefore }),
+    });
 
     const log = await api('/api/v1/log', { headers: auth });
     check('журнал пишет вызовы', Array.isArray(log.body.entries) && log.body.entries.length > 0);

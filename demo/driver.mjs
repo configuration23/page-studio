@@ -164,12 +164,19 @@ async function postList(page, sid, id, items) {
   });
 }
 
-async function postImage(page, sid, note) {
-  const encoded = encodeURIComponent(String(note || '').slice(0, 300));
-  await call(`/api/v1/forms/${page}/values/image?sid=${encodeURIComponent(sid)}&note=${encoded}`, {
+/** Картинки демо-драйвера: он сам их хранит и отдаёт, как настоящий бэкенд. */
+const generated = new Map();
+const IMAGE_PATH = /^\/demo-image\/([a-z0-9]{6,32})\.svg$/;
+
+async function postImage(page, sid, note, publicBase) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  generated.set(id, renderSvg(note));
+  while (generated.size > 50) generated.delete(generated.keys().next().value);
+  const url = `${publicBase}/demo-image/${id}.svg`;
+  await call(`/api/v1/forms/${page}/values/image?sid=${encodeURIComponent(sid)}`, {
     method: 'POST',
-    headers: { 'content-type': 'image/svg+xml' },
-    body: renderSvg(note),
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ value: { url, note: String(note || '').slice(0, 300) } }),
   });
 }
 
@@ -185,7 +192,7 @@ function pickNote(values) {
   return '';
 }
 
-async function runJob(payload) {
+async function runJob(payload, publicBase) {
   const page = String(payload?.page ?? PAGE);
   const sid = String(payload?.sid ?? '');
   if (!sid) throw new Error('в событии нет sid');
@@ -203,7 +210,7 @@ async function runJob(payload) {
   await sleep(500);
   if (hasStatus) await setStatus(page, sid, 'running', hasImage ? 'рисует' : 'в работе');
   await sleep(WORK_MS);
-  if (hasImage) await postImage(page, sid, note);
+  if (hasImage) await postImage(page, sid, note, publicBase);
   if (listId) {
     await postList(page, sid, listId, [
       'Демо-драйвер: событие получено',
@@ -214,10 +221,22 @@ async function runJob(payload) {
 }
 
 const server = createServer((req, res) => {
+  if (req.method === 'GET') {
+    const match = IMAGE_PATH.exec((req.url ?? '').split('?')[0]);
+    const svg = match ? generated.get(match[1]) : null;
+    if (!svg) {
+      res.writeHead(404, { 'content-type': 'text/plain' }).end('нет картинки');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }).end(svg);
+    return;
+  }
   if (req.method !== 'POST') {
     res.writeHead(405).end('только POST');
     return;
   }
+  const host = req.headers.host || `127.0.0.1:${PORT}`;
+  const publicBase = (process.env.DRIVER_PUBLIC_URL ?? `http://${host}`).replace(/\/$/, '');
   let body = '';
   req.on('data', (chunk) => {
     body += chunk;
@@ -236,7 +255,7 @@ const server = createServer((req, res) => {
     console.log(
       `[${new Date().toISOString()}] ${payload.page}.${payload.event}_${payload.element} sid=${payload.sid}`,
     );
-    runJob(payload).catch((err) => {
+    runJob(payload, publicBase).catch((err) => {
       console.error('прогон упал:', err.message);
       const sid = String(payload?.sid ?? '');
       const page = String(payload?.page ?? PAGE);

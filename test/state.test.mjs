@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formSchema } from '../dist/model.js';
@@ -181,4 +181,26 @@ test('новый элемент появляется у старой сесси�
   assert.equal(values.prompt, 'старое');
   assert.deepEqual(values.trace, []);
   second.set(after, 'sid00001', 'trace', ['строка']);
+});
+
+test('старые imageId сбрасываются, галерея получает пустой список', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-'));
+  mkdirSync(join(dir, 'state'), { recursive: true });
+  writeFileSync(
+    join(dir, 'state', 'pic.sid00001.json'),
+    JSON.stringify({ pic: { imageId: 'abc123' }, gal: [{ imageId: 'abc123' }] }),
+    'utf8',
+  );
+  const withImages = formSchema.parse({
+    slug: 'pic',
+    title: 'Картинки',
+    elements: [
+      { id: 'pic', kind: 'image', x: 0, y: 0, w: 300, h: 200 },
+      { id: 'gal', kind: 'gallery', x: 0, y: 220, w: 300, h: 200 },
+    ],
+  });
+  const store = new StateStore(dir);
+  const values = store.values(withImages, 'sid00001');
+  assert.equal(values.pic, null);
+  assert.deepEqual(values.gal, []);
 });
